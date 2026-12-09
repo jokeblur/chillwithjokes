@@ -1,0 +1,122 @@
+.packing-summary,
+.packing-form-card {
+    margin-bottom: 16px;
+}
+.packing-summary .trip-progress-label {
+    margin-top: 20px;
+}
+.packing-categories {
+    display: grid;
+    gap: 16px;
+}
+.packing-category-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.packing-category-heading h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+}
+.packing-category-heading > span {
+    color: #788477;
+    font-size: 11px;
+    font-weight: 700;
+}
+.packing-category-progress {
+    margin: 15px 0 8px;
+}
+.packing-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 65px;
+    border-bottom: 1px solid #f0f1ea;
+}
+.packing-item:last-child {
+    border-bottom: 0;
+}
+.packing-item-body {
+    min-width: 0;
+    flex: 1;
+    padding: 10px 0;
+}
+.packing-item h3 {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 700;
+}
+.packing-item.is-completed h3 {
+    color: #92a092;
+    text-decoration: line-through;
+}
+.personal-packing-row {
+    cursor: pointer;
+}
+.personal-packing-name {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 700;
+}
+.personal-packing-row.is-completed .personal-packing-name {
+    color: #92a092;
+    text-decoration: line-through;
+}
+.packing-item-body p {
+    margin: 5px 0 0;
+    color: #8c9a8d;
+    font-size: 10px;
+    line-height: 1.5;
+}
+.packing-item-actions {
+    display: flex;
+    flex: none;
+}
+.packing-icon-button {
+    display: grid;
+    width: 40px;
+    height: 44px;
+    place-items: center;
+    color: #66836f;
+    background: transparent;
+    border: 0;
+    border-radius: 9px;
+}
+.packing-icon-button:hover {
+    background: #edf2eb;
+}
+.packing-form {
+    display: grid;
+    gap: 8px;
+    margin-top: 18px;
+}
+.packing-form label {
+    font-size: 12px;
+    font-weight: 800;
+}
+.packing-form input,
+.packing-form select {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    background: white;
+    border: 1px solid #cbd9ce;
+    border-radius: 9px;
+}
+.packing-form input:focus-visible,
+.packing-form select:focus-visible {
+    outline: 3px solid #d88b41;
+    outline-offset: 2px;
+}
+.packing-form p {
+    color: #a63e30;
+    font-size: 12px;
+}
+.packing-form-buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}

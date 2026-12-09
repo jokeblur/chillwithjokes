@@ -1,0 +1,81 @@
+<?php
+
+use App\Http\Controllers\ChecklistAccessController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GalleryController;
+use App\Http\Controllers\GalleryInteractionController;
+use App\Http\Controllers\GoogleDriveConnectionController;
+use App\Http\Controllers\PackingController;
+use App\Http\Controllers\PeekController;
+use App\Http\Controllers\RundownController;
+use App\Http\Controllers\TripAwardsController;
+use App\Http\Controllers\TripDatesController;
+use App\Http\Controllers\TripDetailsAdminController;
+use App\Http\Controllers\TripDetailsController;
+use App\Http\Controllers\TripNameController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', [PeekController::class, 'home'])->name('home');
+Route::get('galeri', [GalleryController::class, 'index'])->name('gallery.index');
+Route::get('galeri/{gallery}/foto', [GalleryController::class, 'file'])->name('gallery.file');
+Route::get('galeri/{gallery}/foto/{image}', [GalleryController::class, 'image'])->name('gallery.image');
+Route::get('galeri/{gallery}/komentar', [GalleryInteractionController::class, 'comments'])->name('gallery.comments');
+Route::middleware('throttle:30,1')->group(function () {
+    Route::post('galeri/{gallery}/like', [GalleryInteractionController::class, 'toggleLike'])->name('gallery.like');
+    Route::post('galeri/{gallery}/komentar', [GalleryInteractionController::class, 'storeComment'])->name('gallery.comments.store');
+    Route::delete('galeri/{gallery}/komentar/{comment}', [GalleryInteractionController::class, 'destroyComment'])->name('gallery.comments.destroy');
+});
+Route::post('intip', [PeekController::class, 'enter'])->middleware('throttle:peek-answer')->name('peek.enter');
+Route::get('intip/pertanyaan', [PeekController::class, 'question'])->middleware('throttle:peek-question')->name('peek.question');
+Route::middleware('trip.viewer')->group(function () {
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('rundown', [RundownController::class, 'index'])->name('rundown.index');
+    Route::get('packing', [PackingController::class, 'index'])->name('packing.index');
+    Route::get('info-trip', TripDetailsController::class)->name('trip-info.index');
+    Route::get('penghargaan', [TripAwardsController::class, 'index'])->name('awards.index');
+    Route::get('penghargaan/sertifikat/{id}', [TripAwardsController::class, 'certificate'])->whereNumber('id')->name('awards.certificate');
+});
+
+Route::redirect('email/verify', '/dashboard')->middleware('auth')->name('verification.notice');
+
+Route::middleware('auth')->get('menunggu-persetujuan', function () {
+    return inertia('auth/approval-pending');
+})->name('approval.pending');
+
+Route::middleware(['auth', 'trip.approved'])->group(function () {
+    Route::get('kegiatan-saat-ini', [DashboardController::class, 'currentActivities'])
+        ->middleware('role:peserta')->name('activities.current');
+    Route::post('galeri', [GalleryController::class, 'store'])->name('gallery.store');
+    Route::patch('rundown/{activity}/checklist', [RundownController::class, 'checklist'])->name('rundown.checklist');
+    Route::patch('packing/{item}/checklist', [PackingController::class, 'checklist'])->name('packing.checklist');
+    Route::get('packing-pribadi', [TripAwardsController::class, 'packing'])->name('packing.personal');
+    Route::patch('packing-pribadi/{item}', [TripAwardsController::class, 'check'])->name('packing.personal.check');
+
+    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::redirect('/', '/dashboard')->name('home');
+        Route::patch('trip-dates', TripDatesController::class)->name('trip-dates.update');
+        Route::patch('trip-name', TripNameController::class)->name('trip-name.update');
+        Route::get('google-drive/connect', [GoogleDriveConnectionController::class, 'connect'])->name('google-drive.connect');
+        Route::get('google-drive/callback', [GoogleDriveConnectionController::class, 'callback'])->name('google-drive.callback');
+        Route::delete('galeri/{gallery}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
+        Route::post('peek-questions', [PeekController::class, 'store'])->name('peek.store');
+        Route::put('peek-questions/{question}', [PeekController::class, 'update'])->whereNumber('question')->name('peek.update');
+        Route::delete('peek-questions/{question}', [PeekController::class, 'destroy'])->whereNumber('question')->name('peek.destroy');
+        Route::patch('checklist-access/{user}', ChecklistAccessController::class)->name('checklist-access.update');
+        Route::patch('participant-approval/{user}', [ChecklistAccessController::class, 'approve'])->name('participant-approval.update');
+        Route::post('packing', [PackingController::class, 'store'])->name('packing.store');
+        Route::put('packing/{item}', [PackingController::class, 'update'])->name('packing.update');
+        Route::delete('packing/{item}', [PackingController::class, 'destroy'])->name('packing.destroy');
+        Route::post('trip-details/{kind}', [TripDetailsAdminController::class, 'save'])->name('trip-details.store');
+        Route::put('trip-details/{kind}/{id}', [TripDetailsAdminController::class, 'save'])->whereNumber('id')->name('trip-details.update');
+        Route::delete('trip-details/{kind}/{id}', [TripDetailsAdminController::class, 'destroy'])->whereNumber('id')->name('trip-details.destroy');
+        Route::post('competitions/{competition}/results', [TripDetailsAdminController::class, 'saveResult'])->name('competition-results.store');
+        Route::put('competitions/{competition}/results/{result}', [TripDetailsAdminController::class, 'saveResult'])->name('competition-results.update');
+        Route::delete('competitions/{competition}/results/{result}', [TripDetailsAdminController::class, 'destroyResult'])->name('competition-results.destroy');
+        Route::post('rundown', [RundownController::class, 'store'])->name('rundown.store');
+        Route::put('rundown/{activity}', [RundownController::class, 'update'])->name('rundown.update');
+        Route::delete('rundown/{activity}', [RundownController::class, 'destroy'])->name('rundown.destroy');
+    });
+});
+
+require __DIR__.'/settings.php';

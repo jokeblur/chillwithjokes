@@ -1,0 +1,15 @@
+[Unit]
+Description=Family Gathering Laravel queue worker
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/family-gathering
+ExecStart=/usr/bin/php /var/www/family-gathering/artisan queue:work database --sleep=3 --tries=3 --timeout=90
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

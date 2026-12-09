@@ -1,0 +1,255 @@
+.account-header {
+    display: flex;
+    width: min(1120px, calc(100% - 40px));
+    min-height: 92px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 auto;
+}
+.trip-dashboard .account-back {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 7px;
+    color: #526e5d;
+    font-size: 13px;
+    font-weight: 700;
+}
+.account-login-layout {
+    display: grid;
+    width: min(1120px, calc(100% - 40px));
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 430px);
+    gap: 24px;
+    align-items: stretch;
+    margin: 24px auto 0;
+    padding-bottom: 48px;
+}
+.account-login-hero {
+    min-height: 590px;
+}
+.account-hero-title {
+    max-width: 470px;
+    margin: 0;
+    font-size: clamp(32px, 4vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 1.06;
+}
+.account-card {
+    padding: 32px;
+    color: #263d32;
+    background: #fffefa;
+    border: 1px solid #edece3;
+    border-radius: 22px;
+    box-shadow: 0 12px 35px rgb(46 64 46 / 5%);
+}
+.account-login-card {
+    align-self: center;
+}
+.account-card h1 {
+    margin: 8px 0;
+    color: #203d2f;
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+}
+.account-description,
+.account-card-heading p {
+    color: #65796b;
+    font-size: 13px;
+    line-height: 1.6;
+}
+.account-status {
+    margin-top: 16px;
+    color: #285d46;
+    font-size: 13px;
+}
+.account-passkey {
+    margin-top: 26px;
+}
+.account-passkey [data-slot='button'] {
+    min-height: 44px;
+    color: #285d46;
+    background: #f3f6ef;
+    border-color: #d7e3d6;
+}
+.account-passkey [data-slot='separator'] {
+    background: #e3e9df;
+}
+.account-passkey span.bg-background {
+    color: #65796b;
+    background: #fffefa;
+}
+.account-form {
+    display: grid;
+    gap: 19px;
+}
+.account-register-form {
+    margin-top: 26px;
+}
+.account-field {
+    display: grid;
+    gap: 8px;
+}
+.account-field label,
+.account-remember label {
+    color: #304d3c;
+    font-size: 13px;
+    font-weight: 700;
+}
+.account-field [data-slot='input'] {
+    min-height: 46px;
+    color: #263d32;
+    background: #fff;
+    border: 1px solid #d5e0d4;
+    border-radius: 10px;
+}
+.account-field [data-slot='input']::placeholder {
+    color: #8b9b8e;
+}
+.account-field [data-slot='input']:focus-visible {
+    border-color: #54856b;
+    outline: 2px solid #d88b41;
+    outline-offset: 2px;
+}
+.account-field-heading,
+.account-remember {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.account-field-heading {
+    justify-content: space-between;
+}
+.trip-dashboard .account-link {
+    color: #285d46;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.account-remember [data-slot='checkbox'] {
+    width: 18px;
+    height: 18px;
+    border-color: #91aa96;
+}
+.account-remember [data-slot='checkbox'][data-state='checked'] {
+    color: #fff;
+    background: #285d46;
+}
+.account-card .account-submit {
+    width: fit-content;
+    min-height: 46px;
+    padding: 0 20px;
+    color: #fff;
+    background: #285d46;
+    border-radius: 10px;
+    font-weight: 700;
+}
+.account-card .account-submit:hover {
+    background: #1d4935;
+}
+.account-login-card .account-submit {
+    width: 100%;
+}
+.account-register {
+    color: #65796b;
+    font-size: 13px;
+    text-align: center;
+}
+.account-profile-content {
+    max-width: 860px;
+    padding: 24px 0 60px;
+}
+.account-profile-heading h1 {
+    margin: 8px 0;
+    font-size: clamp(30px, 4vw, 40px);
+    font-weight: 800;
+    letter-spacing: -0.05em;
+}
+.account-profile-heading h1 span {
+    color: #d89650;
+}
+.account-profile-heading > p:last-child {
+    color: #65796b;
+    font-size: 14px;
+}
+.account-settings-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 24px 0;
+}
+.trip-dashboard .account-settings-nav a {
+    display: inline-flex;
+    min-height: 42px;
+    align-items: center;
+    padding: 0 16px;
+    color: #65796b;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+}
+.trip-dashboard .account-settings-nav a:hover,
+.trip-dashboard .account-settings-nav a[aria-current='page'] {
+    color: #285d46;
+    background: #eaf1e9;
+}
+.account-profile-card + .account-profile-card {
+    margin-top: 16px;
+}
+.account-card-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 26px;
+}
+.account-card-heading h2 {
+    font-size: 17px;
+    font-weight: 800;
+}
+.account-avatar {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    flex: none;
+    place-items: center;
+    color: #285d46;
+    background: #e5eee0;
+    border-radius: 50%;
+    font-size: 18px;
+    font-weight: 800;
+}
+@media (max-width: 760px) {
+    .account-header,
+    .account-login-layout {
+        width: calc(100% - 28px);
+    }
+    .account-header {
+        min-height: 78px;
+    }
+    .account-login-layout {
+        grid-template-columns: 1fr;
+        gap: 14px;
+        margin-top: 0;
+        padding-bottom: 28px;
+    }
+    .account-login-hero {
+        min-height: 180px;
+    }
+    .account-hero-title {
+        max-width: 280px;
+        font-size: 28px;
+    }
+    .account-login-hero .trip-hero-kicker {
+        margin-top: 14px;
+    }
+    .account-card {
+        padding: 24px 20px;
+        border-radius: 18px;
+    }
+    .account-profile-content {
+        padding-top: 18px;
+    }
+}

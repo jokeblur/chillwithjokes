@@ -1,0 +1,841 @@
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import {
+    ChevronLeft,
+    ChevronRight,
+    Heart,
+    Images,
+    LogOut,
+    MessageCircle,
+    Plus,
+    Send,
+    TentTree,
+    Trash2,
+    X,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+    TripLogo,
+    TripNavigation,
+    tripBrand,
+} from '@/components/trip-navigation';
+import { login, logout } from '@/routes';
+import { edit as profile } from '@/routes/profile';
+import '../../css/trip-dashboard.css';
+import '../../css/rundown.css';
+import '../../css/packing.css';
+import '../../css/gallery.css';
+
+type Day = { id: number; number: number; date: string };
+type Post = {
+    id: number;
+    images: string[];
+    caption: string | null;
+    day: number;
+    uploader: string;
+    uploadedAt: string | null;
+    likesCount: number;
+    commentsCount: number;
+    liked: boolean;
+};
+type Photos = {
+    data: Post[];
+    current_page: number;
+    last_page: number;
+    prev_page_url: string | null;
+    next_page_url: string | null;
+};
+type Comment = {
+    id: number;
+    author: string;
+    body: string;
+    createdAt: string | null;
+    canDelete: boolean;
+};
+type CommentsPage = {
+    data: Comment[];
+    current_page: number;
+    last_page: number;
+};
+
+function dateLabel(date: string | null): string {
+    return date
+        ? new Intl.DateTimeFormat('id-ID', {
+              dateStyle: 'medium',
+              timeZone: 'Asia/Jakarta',
+          }).format(new Date(date))
+        : '';
+}
+
+async function requestJson<T>(
+    url: string,
+    method = 'GET',
+    body?: object,
+): Promise<T> {
+    const token = document.querySelector<HTMLMetaElement>(
+        'meta[name="csrf-token"]',
+    )?.content;
+    if (method !== 'GET' && !token)
+        throw new Error('Token keamanan tidak tersedia. Muat ulang halaman.');
+    const response = await fetch(url, {
+        method,
+        headers: {
+            Accept: 'application/json',
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { 'X-CSRF-TOKEN': token } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok) {
+        if (response.status === 429)
+            throw new Error('Terlalu banyak permintaan. Coba lagi sebentar.');
+        if (response.status === 419)
+            throw new Error('Sesi berakhir. Muat ulang halaman.');
+        const data: { message?: string } = await response
+            .json()
+            .catch(() => ({}));
+        throw new Error(data.message || 'Permintaan gagal. Coba lagi.');
+    }
+    return (await response.json()) as T;
+}
+
+function UploadForm({
+    days,
+    close,
+    onSaved,
+}: {
+    days: Day[];
+    close: () => void;
+    onSaved: () => void;
+}) {
+    const form = useForm<{
+        photos: File[];
+        trip_day_id: string;
+        caption: string;
+    }>({ photos: [], trip_day_id: '', caption: '' });
+    const [message, setMessage] = useState('');
+    const [previews, setPreviews] = useState<string[]>([]);
+    useEffect(() => {
+        const urls = form.data.photos.map((file) => URL.createObjectURL(file));
+        setPreviews(urls);
+        return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    }, [form.data.photos]);
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setMessage('');
+        if (form.data.photos.length === 0 || form.data.photos.length > 10) {
+            setMessage('Pilih 1 sampai 10 foto.');
+            return;
+        }
+        if (form.data.photos.some((photo) => photo.size > 5 * 1024 * 1024)) {
+            setMessage('Ukuran setiap foto maksimal 5 MB.');
+            return;
+        }
+        form.post('/galeri', {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: onSaved,
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Postingan belum dapat diunggah.');
+                return false;
+            },
+            onHttpException: (response) => {
+                if (response.status === 413) {
+                    setMessage('Total unggahan terlalu besar untuk server.');
+                    return false;
+                }
+            },
+        });
+    }
+    return (
+        <section className="trip-card gallery-composer">
+            <div className="gallery-composer-heading">
+                <div>
+                    <p className="trip-overline">BAGIKAN MOMEN</p>
+                    <h2>Buat postingan</h2>
+                </div>
+                <button
+                    type="button"
+                    className="gallery-icon"
+                    onClick={close}
+                    aria-label="Tutup form"
+                >
+                    <X size={20} />
+                </button>
+            </div>
+            <p>
+                Foto dan nama pengunggah dapat dilihat semua orang. Pastikan
+                punya izin membagikannya; foto dapat menyertakan metadata
+                lokasi.
+            </p>
+            <form className="packing-form" onSubmit={submit}>
+                <label htmlFor="gallery-photo">
+                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto)
+                </label>
+                <input
+                    id="gallery-photo"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    onChange={(event) => {
+                        form.setData(
+                            'photos',
+                            Array.from(event.target.files ?? []),
+                        );
+                        event.target.value = '';
+                    }}
+                />
+                {previews.length > 0 && (
+                    <div className="gallery-preview-list">
+                        {previews.map((url, index) => (
+                            <div className="gallery-preview" key={url}>
+                                <img
+                                    src={url}
+                                    alt={`Pratinjau foto ${index + 1}`}
+                                />
+                                <button
+                                    type="button"
+                                    aria-label={`Hapus foto ${index + 1} dari pilihan`}
+                                    onClick={() =>
+                                        form.setData(
+                                            'photos',
+                                            form.data.photos.filter(
+                                                (_, position) =>
+                                                    position !== index,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    <X size={15} />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                <label htmlFor="gallery-day">Hari perjalanan</label>
+                <select
+                    id="gallery-day"
+                    required
+                    value={form.data.trip_day_id}
+                    onChange={(event) =>
+                        form.setData('trip_day_id', event.target.value)
+                    }
+                >
+                    <option value="">Pilih hari</option>
+                    {days.map((day) => (
+                        <option value={day.id} key={day.id}>
+                            Hari {day.number} — {day.date}
+                        </option>
+                    ))}
+                </select>
+                <label htmlFor="gallery-caption">Caption (opsional)</label>
+                <textarea
+                    id="gallery-caption"
+                    maxLength={500}
+                    placeholder="Ceritakan momen ini..."
+                    value={form.data.caption}
+                    onChange={(event) =>
+                        form.setData('caption', event.target.value)
+                    }
+                />
+                {Object.entries(form.errors).map(([field, error]) => (
+                    <p role="alert" key={field}>
+                        {error}
+                    </p>
+                ))}
+                {message && <p role="alert">{message}</p>}
+                <button
+                    type="submit"
+                    className="rundown-primary"
+                    disabled={form.processing}
+                >
+                    <Send size={16} />{' '}
+                    {form.processing ? 'Membagikan…' : 'Bagikan postingan'}
+                </button>
+            </form>
+        </section>
+    );
+}
+
+function PostCard({
+    post,
+    isAdmin,
+    onDelete,
+}: {
+    post: Post;
+    isAdmin: boolean;
+    onDelete: (post: Post) => void;
+}) {
+    const rail = useRef<HTMLDivElement>(null);
+    const [slide, setSlide] = useState(0);
+    const [liked, setLiked] = useState(post.liked);
+    const [likes, setLikes] = useState(post.likesCount);
+    const [commentCount, setCommentCount] = useState(post.commentsCount);
+    const [comments, setComments] = useState<Comment[]>([]);
+    const [page, setPage] = useState(0);
+    const [lastPage, setLastPage] = useState(1);
+    const [open, setOpen] = useState(false);
+    const [body, setBody] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const base = `/galeri/${post.id}`;
+    function goTo(index: number) {
+        const element = rail.current;
+        if (element)
+            element.scrollTo({
+                left: index * element.clientWidth,
+                behavior: 'smooth',
+            });
+    }
+    async function toggleLike() {
+        setBusy(true);
+        setError('');
+        try {
+            const result = await requestJson<{ liked: boolean; count: number }>(
+                `${base}/like`,
+                'POST',
+            );
+            setLiked(result.liked);
+            setLikes(result.count);
+        } catch (reason) {
+            setError(
+                reason instanceof Error
+                    ? reason.message
+                    : 'Like gagal disimpan.',
+            );
+        } finally {
+            setBusy(false);
+        }
+    }
+    async function loadComments(nextPage = 1) {
+        setBusy(true);
+        setError('');
+        try {
+            const result = await requestJson<CommentsPage>(
+                `${base}/komentar?page=${nextPage}`,
+            );
+            setComments((previous) =>
+                nextPage === 1 ? result.data : [...previous, ...result.data],
+            );
+            setPage(result.current_page);
+            setLastPage(result.last_page);
+            setOpen(true);
+        } catch (reason) {
+            setError(
+                reason instanceof Error
+                    ? reason.message
+                    : 'Komentar gagal dimuat.',
+            );
+        } finally {
+            setBusy(false);
+        }
+    }
+    async function submitComment(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setBusy(true);
+        setError('');
+        let saved = false;
+        try {
+            await requestJson<Comment>(`${base}/komentar`, 'POST', { body });
+            saved = true;
+            setBody('');
+            setCommentCount((count) => count + 1);
+            const result = await requestJson<CommentsPage>(
+                `${base}/komentar?page=1`,
+            );
+            setComments(result.data);
+            setPage(result.current_page);
+            setLastPage(result.last_page);
+            setOpen(true);
+        } catch (reason) {
+            setError(
+                saved
+                    ? 'Komentar terkirim, tetapi daftar gagal dimuat. Coba buka kembali komentar.'
+                    : reason instanceof Error
+                      ? reason.message
+                      : 'Komentar gagal dikirim.',
+            );
+        } finally {
+            setBusy(false);
+        }
+    }
+    async function deleteComment(comment: Comment) {
+        if (!window.confirm('Hapus komentar ini?')) return;
+        setBusy(true);
+        setError('');
+        try {
+            await requestJson(`${base}/komentar/${comment.id}`, 'DELETE');
+            setComments((previous) =>
+                previous.filter((item) => item.id !== comment.id),
+            );
+            setCommentCount((count) => Math.max(0, count - 1));
+        } catch (reason) {
+            setError(
+                reason instanceof Error
+                    ? reason.message
+                    : 'Komentar gagal dihapus.',
+            );
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <article className="trip-card gallery-post">
+            <header className="gallery-post-header">
+                <span className="gallery-avatar">
+                    {post.uploader.charAt(0).toUpperCase()}
+                </span>
+                <div>
+                    <strong>{post.uploader}</strong>
+                    <small>
+                        Hari {post.day} · {dateLabel(post.uploadedAt)}
+                    </small>
+                </div>
+                {isAdmin && (
+                    <button
+                        className="gallery-icon gallery-delete"
+                        type="button"
+                        aria-label={`Hapus postingan ${post.id}`}
+                        onClick={() => onDelete(post)}
+                    >
+                        <Trash2 size={18} />
+                    </button>
+                )}
+            </header>
+            <div className="gallery-carousel">
+                <div
+                    className="gallery-rail"
+                    ref={rail}
+                    onScroll={(event) =>
+                        setSlide(
+                            Math.round(
+                                event.currentTarget.scrollLeft /
+                                    event.currentTarget.clientWidth,
+                            ),
+                        )
+                    }
+                >
+                    {post.images.map((image, index) => (
+                        <a
+                            href={image}
+                            target="_blank"
+                            rel="noreferrer"
+                            key={image}
+                        >
+                            <img
+                                src={image}
+                                alt={`${post.caption || `Dokumentasi hari ${post.day}`} — foto ${index + 1}`}
+                                loading="lazy"
+                            />
+                        </a>
+                    ))}
+                </div>
+                {post.images.length > 1 && (
+                    <>
+                        <span className="gallery-counter">
+                            {slide + 1}/{post.images.length}
+                        </span>
+                        {slide > 0 && (
+                            <button
+                                className="gallery-arrow previous"
+                                type="button"
+                                onClick={() => goTo(slide - 1)}
+                                aria-label="Foto sebelumnya"
+                            >
+                                <ChevronLeft size={18} />
+                            </button>
+                        )}
+                        {slide < post.images.length - 1 && (
+                            <button
+                                className="gallery-arrow next"
+                                type="button"
+                                onClick={() => goTo(slide + 1)}
+                                aria-label="Foto berikutnya"
+                            >
+                                <ChevronRight size={18} />
+                            </button>
+                        )}
+                    </>
+                )}
+            </div>
+            <div className="gallery-post-body">
+                <div className="gallery-post-actions">
+                    <button
+                        type="button"
+                        className={`gallery-icon ${liked ? 'liked' : ''}`}
+                        onClick={toggleLike}
+                        disabled={busy}
+                        aria-label={liked ? 'Batalkan suka' : 'Suka'}
+                        aria-pressed={liked}
+                    >
+                        <Heart
+                            size={25}
+                            fill={liked ? 'currentColor' : 'none'}
+                        />
+                    </button>
+                    <button
+                        type="button"
+                        className="gallery-icon"
+                        onClick={() =>
+                            open ? setOpen(false) : void loadComments()
+                        }
+                        disabled={busy}
+                        aria-label="Tampilkan komentar"
+                    >
+                        <MessageCircle size={25} />
+                    </button>
+                    {post.images.length > 1 && (
+                        <div
+                            className="gallery-dots"
+                            aria-label={`Foto ${slide + 1} dari ${post.images.length}`}
+                        >
+                            {post.images.map((image, index) => (
+                                <span
+                                    className={index === slide ? 'active' : ''}
+                                    key={image}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+                <strong className="gallery-likes">{likes} suka</strong>
+                {post.caption && (
+                    <p className="gallery-caption">
+                        <strong>{post.uploader}</strong> {post.caption}
+                    </p>
+                )}
+                <button
+                    type="button"
+                    className="gallery-comment-toggle"
+                    onClick={() =>
+                        open ? setOpen(false) : void loadComments()
+                    }
+                    disabled={busy}
+                >
+                    {open
+                        ? 'Sembunyikan komentar'
+                        : `Lihat komentar (${commentCount})`}
+                </button>
+                {open && (
+                    <div className="gallery-comments">
+                        {comments.length === 0 && <p>Belum ada komentar.</p>}
+                        {comments.map((comment) => (
+                            <div className="gallery-comment" key={comment.id}>
+                                <p>
+                                    <strong>{comment.author}</strong>{' '}
+                                    {comment.body}
+                                </p>
+                                {comment.canDelete && (
+                                    <button
+                                        className="gallery-icon"
+                                        type="button"
+                                        aria-label={`Hapus komentar ${comment.id}`}
+                                        disabled={busy}
+                                        onClick={() =>
+                                            void deleteComment(comment)
+                                        }
+                                    >
+                                        <Trash2 size={15} />
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                        {page < lastPage && (
+                            <button
+                                type="button"
+                                className="gallery-comment-toggle"
+                                disabled={busy}
+                                onClick={() => void loadComments(page + 1)}
+                            >
+                                Muat komentar lainnya
+                            </button>
+                        )}
+                    </div>
+                )}
+                <form
+                    className="gallery-comment-form"
+                    onSubmit={(event) => void submitComment(event)}
+                >
+                    <label className="sr-only" htmlFor={`comment-${post.id}`}>
+                        Tulis komentar
+                    </label>
+                    <input
+                        id={`comment-${post.id}`}
+                        value={body}
+                        onChange={(event) => setBody(event.target.value)}
+                        maxLength={1000}
+                        placeholder="Tambahkan komentar..."
+                        required
+                    />
+                    <button type="submit" disabled={busy || !body.trim()}>
+                        Kirim
+                    </button>
+                </form>
+                {error && (
+                    <p role="alert" className="gallery-error">
+                        {error}
+                    </p>
+                )}
+            </div>
+        </article>
+    );
+}
+
+export default function Gallery({
+    days,
+    photos,
+    selectedDay,
+    canUpload,
+    isAdmin,
+    drive,
+}: {
+    days: Day[];
+    photos: Photos;
+    selectedDay: number | null;
+    canUpload: boolean;
+    isAdmin: boolean;
+    drive: { configured: boolean; connected: boolean } | null;
+}) {
+    const { auth, errors } = usePage().props;
+    const [message, setMessage] = useState('');
+    const [showForm, setShowForm] = useState(false);
+    function remove(post: Post) {
+        if (
+            !window.confirm(
+                'Hapus postingan beserta foto dan komentarnya secara permanen?',
+            )
+        )
+            return;
+        setMessage('');
+        router.delete(`/admin/galeri/${post.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setMessage('Postingan berhasil dihapus.'),
+            onError: (errors) =>
+                setMessage(
+                    Object.values(errors).join(' ') ||
+                        'Postingan gagal dihapus.',
+                ),
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Postingan belum dapat dihapus.');
+                return false;
+            },
+        });
+    }
+    return (
+        <div className="trip-dashboard">
+            <Head title="Galeri perjalanan" />
+            <aside className="trip-sidebar">
+                <Link href="/" aria-label="Beranda perjalanan">
+                    <TripLogo />
+                </Link>
+                <p className="trip-sidebar-label">MENU UTAMA</p>
+                <TripNavigation hasTrip current="gallery" />
+                <div className="trip-sidebar-bottom">
+                    <div className="trip-sidebar-note">
+                        <TentTree size={20} />
+                        <span>
+                            Jalan bersama,
+                            <br />
+                            <strong>cerita selamanya.</strong>
+                        </span>
+                    </div>
+                    {auth.user ? (
+                        <Link
+                            href={logout()}
+                            as="button"
+                            className="trip-logout"
+                            onClick={() => router.flushAll()}
+                        >
+                            <LogOut size={18} /> Keluar
+                        </Link>
+                    ) : (
+                        <Link href={login()} className="trip-logout">
+                            Masuk
+                        </Link>
+                    )}
+                </div>
+            </aside>
+            <main className="trip-main">
+                <header className="trip-topbar">
+                    <div className="trip-mobile-logo">
+                        <TripLogo />
+                    </div>
+                    <div className="trip-topbar-greeting">
+                        <span>{tripBrand} 2027</span>
+                        <strong>Kenangan perjalanan kita</strong>
+                    </div>
+                    <Link
+                        href={auth.user ? profile() : login()}
+                        className="trip-profile"
+                        aria-label={
+                            auth.user ? 'Buka pengaturan profil' : 'Masuk'
+                        }
+                    >
+                        <span className="trip-profile-avatar">
+                            {auth.user?.name.charAt(0).toUpperCase() ?? 'T'}
+                        </span>
+                        <span className="trip-profile-details">
+                            <strong>{auth.user?.name ?? 'Tamu'}</strong>
+                        </span>
+                    </Link>
+                </header>
+                <div className="trip-content rundown-content gallery-content">
+                    <section className="rundown-intro">
+                        <div>
+                            <p className="trip-overline">CERITA DALAM GAMBAR</p>
+                            <h1>
+                                Galeri perjalanan<span>.</span>
+                            </h1>
+                            <p>Bagikan momen dan cerita perjalanan kita.</p>
+                        </div>
+                        {canUpload ? (
+                            <button
+                                type="button"
+                                className="rundown-primary"
+                                onClick={() => setShowForm(!showForm)}
+                            >
+                                <Plus size={17} /> Buat postingan
+                            </button>
+                        ) : (
+                            <Images size={30} />
+                        )}
+                    </section>
+                    {!canUpload && (
+                        <p className="rundown-readonly">
+                            {auth.user ? (
+                                <>
+                                    Peserta perlu mendapatkan persetujuan admin
+                                    dan menjawab{' '}
+                                    <Link href="/">Intip perjalanan</Link>{' '}
+                                    sebelum mengunggah.
+                                </>
+                            ) : (
+                                <>
+                                    Galeri terbuka untuk semua. Untuk
+                                    mengunggah,{' '}
+                                    <Link href={login()}>masuk</Link> dan jawab{' '}
+                                    <Link href="/">Intip perjalanan</Link>.
+                                    Komentar tamu ditampilkan sebagai “Tamu”.
+                                </>
+                            )}
+                        </p>
+                    )}
+                    {drive && (
+                        <section className="trip-card gallery-drive">
+                            <strong>Google Drive</strong>
+                            <p>
+                                {drive.connected
+                                    ? 'Terhubung. Unggahan baru disimpan di Drive; postingan yang dihapus tetap di Drive.'
+                                    : 'Belum terhubung. Unggahan masih disimpan di server aplikasi.'}
+                            </p>
+                            {!drive.configured && (
+                                <p>
+                                    Lengkapi konfigurasi Google Drive di server
+                                    terlebih dahulu.
+                                </p>
+                            )}
+                            {errors.drive && (
+                                <p role="alert" className="gallery-error">
+                                    {errors.drive}
+                                </p>
+                            )}
+                            {drive.configured && (
+                                <a
+                                    className="rundown-secondary"
+                                    href="/admin/google-drive/connect"
+                                >
+                                    {drive.connected
+                                        ? 'Hubungkan ulang'
+                                        : 'Hubungkan Google Drive'}
+                                </a>
+                            )}
+                        </section>
+                    )}
+                    {showForm && canUpload && (
+                        <UploadForm
+                            days={days}
+                            close={() => setShowForm(false)}
+                            onSaved={() => {
+                                setShowForm(false);
+                                setMessage('Postingan berhasil dibagikan.');
+                            }}
+                        />
+                    )}
+                    <nav className="gallery-filters" aria-label="Filter hari">
+                        <Link
+                            href="/galeri"
+                            aria-current={
+                                selectedDay === null ? 'page' : undefined
+                            }
+                            className={selectedDay === null ? 'active' : ''}
+                        >
+                            Semua
+                        </Link>
+                        {days.map((day) => (
+                            <Link
+                                key={day.id}
+                                href={`/galeri?day=${day.id}`}
+                                aria-current={
+                                    selectedDay === day.id ? 'page' : undefined
+                                }
+                                className={
+                                    selectedDay === day.id ? 'active' : ''
+                                }
+                            >
+                                Hari {day.number}
+                            </Link>
+                        ))}
+                    </nav>
+                    {message && (
+                        <p role="status" className="rundown-message">
+                            {message}
+                        </p>
+                    )}
+                    {photos.data.length === 0 ? (
+                        <section className="trip-card">
+                            <p className="trip-empty">
+                                Belum ada postingan untuk ditampilkan.
+                            </p>
+                        </section>
+                    ) : (
+                        <div className="gallery-feed">
+                            {photos.data.map((post) => (
+                                <PostCard
+                                    post={post}
+                                    key={post.id}
+                                    isAdmin={isAdmin}
+                                    onDelete={remove}
+                                />
+                            ))}
+                        </div>
+                    )}
+                    {photos.last_page > 1 && (
+                        <nav
+                            className="gallery-pagination"
+                            aria-label="Halaman galeri"
+                        >
+                            {photos.prev_page_url ? (
+                                <Link href={photos.prev_page_url}>
+                                    Sebelumnya
+                                </Link>
+                            ) : (
+                                <span>Sebelumnya</span>
+                            )}
+                            <span>
+                                Halaman {photos.current_page} dari{' '}
+                                {photos.last_page}
+                            </span>
+                            {photos.next_page_url ? (
+                                <Link href={photos.next_page_url}>
+                                    Berikutnya
+                                </Link>
+                            ) : (
+                                <span>Berikutnya</span>
+                            )}
+                        </nav>
+                    )}
+                </div>
+            </main>
+            <TripNavigation mobile hasTrip current="gallery" />
+        </div>
+    );
+}
