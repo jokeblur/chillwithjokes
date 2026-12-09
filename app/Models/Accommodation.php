@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** @property CarbonInterface|null $check_in
  * @property CarbonInterface|null $check_out
  */
-#[Fillable(['trip_id', 'seed_key', 'name', 'address', 'phone', 'check_in', 'check_out', 'booking_info', 'price', 'notes'])]
+#[Fillable(['trip_id', 'seed_key', 'name', 'address', 'phone', 'check_in', 'check_out', 'booking_info', 'price', 'notes', 'photo_path'])]
 class Accommodation extends Model
 {
     protected function casts(): array

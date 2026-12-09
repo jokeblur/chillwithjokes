@@ -55,7 +55,11 @@ type Trip = {
     awardWinners: Record<string, string[]> | null;
     days: { number: number; date: string; location: string | null }[];
     upcoming: Activity[];
-    accommodations: { id: number; name: string }[];
+    accommodations: {
+        id: number;
+        name: string;
+        photoUrl: string | null;
+    }[];
     pics: {
         id: number;
         name: string;
@@ -1064,9 +1068,17 @@ export default function Dashboard({
                                         <div className="trip-pic-list">
                                             {trip.accommodations.map((stay) => (
                                                 <div
-                                                    className="trip-pic"
+                                                    className="trip-pic trip-stay"
                                                     key={stay.id}
                                                 >
+                                                    {stay.photoUrl && (
+                                                        <img
+                                                            className="trip-stay-photo"
+                                                            src={stay.photoUrl}
+                                                            alt={`Foto ${stay.name}`}
+                                                            loading="lazy"
+                                                        />
+                                                    )}
                                                     <strong>{stay.name}</strong>
                                                 </div>
                                             ))}

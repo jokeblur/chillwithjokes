@@ -6,6 +6,7 @@ use App\Models\PicAssignment;
 use App\Models\Trip;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -37,6 +38,7 @@ class TripDetailsController extends Controller
             'accommodations' => $trip->accommodations()->orderBy('id')->get()->map(fn ($stay) => [
                 'id' => $stay->id,
                 'name' => $stay->name,
+                'photo_url' => $stay->photo_path !== null ? Storage::disk('public')->url($stay->photo_path) : null,
                 'address' => $stay->address,
                 'phone' => $private ? $stay->phone : null,
                 'check_in' => $stay->check_in?->toDateString(),

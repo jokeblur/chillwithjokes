@@ -15,8 +15,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class TripDetailsAdminController extends Controller
 {
@@ -26,27 +30,54 @@ class TripDetailsAdminController extends Controller
         $trip = $this->trip();
         $model = $this->record($trip, $kind, $id);
         $data = $this->validateRecord($request, $trip, $kind, $id);
+        $oldPhotoPath = $model instanceof Accommodation ? $model->photo_path : null;
+        $newPhotoPath = null;
+        if ($model instanceof Accommodation && $request->hasFile('photo')) {
+            $storedPath = $request->file('photo')->store('accommodations', 'public');
+            if (! is_string($storedPath)) {
+                throw new RuntimeException('Foto penginapan gagal disimpan.');
+            }
+            $newPhotoPath = $storedPath;
+            $data['photo_path'] = $newPhotoPath;
+        }
+        unset($data['photo']);
 
-        DB::transaction(function () use ($model, $data, $trip) {
-            if ($model->exists) {
-                $model = $model->newQuery()->where('trip_id', $trip->id)->whereKey($model->getKey())->lockForUpdate()->firstOrFail();
-            }
-            $participants = [];
-            if ($model instanceof Competition) {
-                $participants = $data['participants'] ?? [];
-                if ($model->exists && $model->results()->whereNotIn('participant_id', $participants)->exists()) {
-                    throw ValidationException::withMessages(['participants' => 'Hapus hasil lomba peserta terlebih dahulu sebelum mengeluarkannya dari lomba.']);
+        try {
+            DB::transaction(function () use ($model, $data, $trip) {
+                if ($model->exists) {
+                    $model = $model->newQuery()->where('trip_id', $trip->id)->whereKey($model->getKey())->lockForUpdate()->firstOrFail();
                 }
-                unset($data['participants']);
+                $participants = [];
+                if ($model instanceof Competition) {
+                    $participants = $data['participants'] ?? [];
+                    if ($model->exists && $model->results()->whereNotIn('participant_id', $participants)->exists()) {
+                        throw ValidationException::withMessages(['participants' => 'Hapus hasil lomba peserta terlebih dahulu sebelum mengeluarkannya dari lomba.']);
+                    }
+                    unset($data['participants']);
+                }
+                $model->fill($data);
+                $model->setAttribute('trip_id', $trip->id);
+                $model->save();
+                if ($model instanceof Competition) {
+                    $model->participants()->sync($participants);
+                }
+                TripDetailsChanged::dispatch($trip->id);
+            });
+        } catch (Throwable $exception) {
+            if ($newPhotoPath !== null && ! Storage::disk('public')->delete($newPhotoPath)) {
+                Log::warning('Foto penginapan baru gagal dibersihkan setelah penyimpanan gagal.', [
+                    'path' => $newPhotoPath,
+                ]);
             }
-            $model->fill($data);
-            $model->setAttribute('trip_id', $trip->id);
-            $model->save();
-            if ($model instanceof Competition) {
-                $model->participants()->sync($participants);
-            }
-            TripDetailsChanged::dispatch($trip->id);
-        });
+
+            throw $exception;
+        }
+
+        if ($newPhotoPath !== null && $oldPhotoPath !== null && ! Storage::disk('public')->delete($oldPhotoPath)) {
+            Log::warning('Foto penginapan lama gagal dihapus setelah diganti.', [
+                'path' => $oldPhotoPath,
+            ]);
+        }
 
         return to_route('trip-info.index');
     }
@@ -56,6 +87,7 @@ class TripDetailsAdminController extends Controller
         Gate::authorize('manage-trip');
         $trip = $this->trip();
         $model = $this->record($trip, $kind, $id);
+        $photoPath = $model instanceof Accommodation ? $model->photo_path : null;
         DB::transaction(function () use ($model, $trip) {
             $model = $model->newQuery()->where('trip_id', $trip->id)->whereKey($model->getKey())->lockForUpdate()->firstOrFail();
             if ($model instanceof Participant && CompetitionResult::where('participant_id', $model->id)->exists()) {
@@ -64,6 +96,12 @@ class TripDetailsAdminController extends Controller
             $model->delete();
             TripDetailsChanged::dispatch($trip->id);
         });
+
+        if ($photoPath !== null && ! Storage::disk('public')->delete($photoPath)) {
+            Log::warning('Foto penginapan gagal dihapus setelah data dihapus.', [
+                'path' => $photoPath,
+            ]);
+        }
 
         return to_route('trip-info.index');
     }
@@ -152,6 +190,7 @@ class TripDetailsAdminController extends Controller
             ],
             'accommodations' => [
                 'name' => ['required', 'string', 'max:255'],
+                'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:min_width=1,min_height=1,max_width=12000,max_height=12000'],
                 'address' => ['nullable', 'string', 'max:255'],
                 'phone' => ['nullable', 'string', 'max:40'],
                 'check_in' => ['nullable', 'date_format:Y-m-d'],

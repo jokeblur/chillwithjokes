@@ -36,6 +36,25 @@
 .info-card h2 {
     overflow-wrap: anywhere;
 }
+.info-accommodation-photo,
+.info-photo-preview {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+    object-fit: cover;
+    background: #e6e5dc;
+}
+.info-accommodation-photo {
+    margin-top: 1rem;
+}
+.info-photo-input {
+    display: grid;
+    gap: 0.6rem;
+}
+.info-photo-preview {
+    max-width: 360px;
+}
 .info-actions {
     display: flex;
     gap: 0.25rem;

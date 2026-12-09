@@ -39,6 +39,7 @@ type Item = {
     phone?: string | null;
     vehicle?: string | null;
     notes?: string | null;
+    photo_url?: string | null;
     participant_id?: number | null;
     user_id?: number | null;
     responsibility?: string;
@@ -78,7 +79,8 @@ type Field = {
         | 'time'
         | 'number'
         | 'select'
-        | 'people';
+        | 'people'
+        | 'file';
     required?: boolean;
     options?: { value: string; label: string }[];
 };
@@ -87,7 +89,7 @@ type Edit = {
     item?: Item | Result;
     competition?: Item;
 };
-type FormValues = Record<string, string | string[]>;
+type FormValues = Record<string, string | string[] | File | null>;
 
 const labels: Record<Kind, string> = {
     participants: 'Peserta',
@@ -153,6 +155,11 @@ function fields(edit: Edit, trip: Trip): Field[] {
         case 'accommodations':
             return [
                 text('name', 'Nama penginapan', true),
+                {
+                    key: 'photo',
+                    label: 'Foto penginapan (JPG, PNG, WebP; maks. 5 MB)',
+                    type: 'file',
+                },
                 text('address', 'Alamat'),
                 text('phone', 'Nomor telepon'),
                 { key: 'check_in', label: 'Tanggal check-in', type: 'date' },
@@ -240,7 +247,9 @@ function Editor({
     const definitions = fields(edit, trip);
     const initial: FormValues = {};
     for (const field of definitions) {
-        if (field.type === 'people') {
+        if (field.type === 'file') {
+            initial[field.key] = null;
+        } else if (field.type === 'people') {
             initial[field.key] =
                 edit.item && 'participants' in edit.item
                     ? (edit.item.participants ?? []).map((p) => String(p.id))
@@ -390,6 +399,29 @@ function Editor({
                                         )
                                     }
                                 />
+                            ) : field.type === 'file' ? (
+                                <div className="info-photo-input">
+                                    {edit.item &&
+                                        'photo_url' in edit.item &&
+                                        edit.item.photo_url && (
+                                            <img
+                                                className="info-photo-preview"
+                                                src={edit.item.photo_url}
+                                                alt={`Foto ${edit.item.name}`}
+                                            />
+                                        )}
+                                    <input
+                                        id={`info-${field.key}`}
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp"
+                                        onChange={(event) =>
+                                            form.setData(
+                                                field.key,
+                                                event.target.files?.[0] ?? null,
+                                            )
+                                        }
+                                    />
+                                </div>
                             ) : (
                                 <input
                                     id={`info-${field.key}`}
@@ -747,6 +779,15 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                                             </div>
                                         )}
                                     </div>
+                                    {kind === 'accommodations' &&
+                                        item.photo_url && (
+                                            <img
+                                                className="info-accommodation-photo"
+                                                src={item.photo_url}
+                                                alt={`Foto ${item.name}`}
+                                                loading="lazy"
+                                            />
+                                        )}
                                     <Details item={item} kind={kind} />
                                     {kind === 'competitions' && (
                                         <div className="info-results">

@@ -10,6 +10,8 @@ use App\Models\User;
 use Database\Seeders\TripDetailsSeeder;
 use Database\Seeders\TripSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -39,6 +41,48 @@ class TripDetailsTest extends TestCase
         $this->assertSame(3, $trip->accommodations()->count());
         $this->assertSame(13, $trip->supplies()->count());
         $this->assertDatabaseHas('accommodations', ['name' => 'Penginapan baru']);
+    }
+
+    public function test_admin_can_upload_replace_and_delete_accommodation_photos(): void
+    {
+        $trip = Trip::firstOrFail();
+        Storage::fake('public');
+        $this->actingAs($this->admin());
+        $photoContent = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=', true);
+        $this->assertIsString($photoContent);
+        $photo = fn (string $name) => UploadedFile::fake()->createWithContent($name, $photoContent);
+
+        $this->post(route('admin.trip-details.store', 'accommodations'), [
+            'name' => 'Penginapan berfoto',
+            'photo' => $photo('penginapan.png'),
+        ])->assertRedirect(route('trip-info.index'));
+
+        $stay = $trip->accommodations()->where('name', 'Penginapan berfoto')->firstOrFail();
+        $oldPhotoPath = $stay->photo_path;
+        $this->assertNotNull($oldPhotoPath);
+        Storage::disk('public')->assertExists($oldPhotoPath);
+
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('trip.accommodations.3.photoUrl', Storage::disk('public')->url($oldPhotoPath))
+            ->etc());
+        $this->get(route('trip-info.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('trip.accommodations.3.photo_url', Storage::disk('public')->url($oldPhotoPath))
+            ->etc());
+
+        $this->put(route('admin.trip-details.update', ['kind' => 'accommodations', 'id' => $stay->id]), [
+            'name' => 'Penginapan berfoto',
+            'photo' => $photo('penginapan-baru.png'),
+        ])->assertRedirect(route('trip-info.index'));
+
+        $newPhotoPath = $stay->refresh()->photo_path;
+        $this->assertNotNull($newPhotoPath);
+        $this->assertNotSame($oldPhotoPath, $newPhotoPath);
+        Storage::disk('public')->assertMissing($oldPhotoPath);
+        Storage::disk('public')->assertExists($newPhotoPath);
+
+        $this->delete(route('admin.trip-details.destroy', ['kind' => 'accommodations', 'id' => $stay->id]))
+            ->assertRedirect(route('trip-info.index'));
+        Storage::disk('public')->assertMissing($newPhotoPath);
     }
 
     public function test_trip_officer_roles_are_available_as_pic_responsibilities(): void

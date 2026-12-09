@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -150,6 +151,7 @@ class DashboardController extends Controller
             'accommodations' => $trip->accommodations()->orderBy('id')->get()->map(fn ($stay) => [
                 'id' => $stay->id,
                 'name' => $stay->name,
+                'photoUrl' => $stay->photo_path !== null ? Storage::disk('public')->url($stay->photo_path) : null,
             ]),
         ];
     }

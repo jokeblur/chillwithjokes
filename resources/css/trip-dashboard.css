@@ -704,6 +704,19 @@
     align-items: center;
     gap: 10px;
 }
+.trip-stay {
+    display: grid;
+    align-items: start;
+    gap: 8px;
+}
+.trip-stay-photo {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+    object-fit: cover;
+    background: #e6e5dc;
+}
 .trip-pic-avatar {
     width: 33px;
     height: 33px;
