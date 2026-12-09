@@ -35,7 +35,7 @@ class GalleryTest extends TestCase
 
     public function test_gallery_is_public_and_admin_can_upload_and_delete_files(): void
     {
-        $day = Trip::firstOrFail()->days()->orderBy('day_number')->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->orderBy('day_number')->firstOrFail();
         $this->get(route('gallery.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('gallery')->where('canUpload', false)->has('photos.data', 0)->etc());
         $this->post(route('gallery.store'))->assertRedirect(route('login'));
         $admin = $this->admin();
@@ -59,9 +59,34 @@ class GalleryTest extends TestCase
         $this->assertDatabaseMissing('galleries', ['id' => $photo->id]);
     }
 
+    public function test_gallery_offers_and_filters_the_preparation_day(): void
+    {
+        $day = Trip::firstOrFail()->days()->where('day_number', 0)->firstOrFail();
+        $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('days.0.label', 'Hari Persiapan')
+            ->where('days.0.date', '2026-12-31')
+            ->etc());
+
+        $this->actingAs($this->admin())->post(route('gallery.store'), [
+            'photo' => UploadedFile::fake()->image('persiapan.png'),
+            'trip_day_id' => $day->id,
+        ])->assertRedirect(route('gallery.index'));
+
+        $this->get(route('gallery.index', ['day' => $day->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('selectedDay', $day->id)
+            ->where('photos.data.0.day', 0)
+            ->where('photos.data.0.dayLabel', 'Hari Persiapan')
+            ->etc());
+
+        $this->get(route('rundown.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('trip.days.0.number', 1)
+            ->has('trip.days', 4)
+            ->etc());
+    }
+
     public function test_approved_participant_needs_current_peek_answer_to_upload(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $data = ['photo' => UploadedFile::fake()->image('test.png'), 'trip_day_id' => $day->id];
         $unapproved = User::factory()->unverified()->create(['is_approved' => false]);
         $this->actingAs($unapproved)->post(route('gallery.store'), $data)->assertRedirect(route('approval.pending'));
@@ -80,7 +105,7 @@ class GalleryTest extends TestCase
     public function test_upload_validates_image_size_and_trip_day(): void
     {
         $trip = Trip::firstOrFail();
-        $day = $trip->days()->firstOrFail();
+        $day = $trip->days()->where('day_number', '>', 0)->firstOrFail();
         $other = Trip::create(['slug' => 'other', 'name' => 'Other', 'start_date' => '2027-01-01', 'end_date' => '2027-01-02']);
         $foreignDay = $other->days()->create(['day_number' => 1, 'date' => '2027-01-01']);
         $this->actingAs($this->admin());
@@ -94,7 +119,7 @@ class GalleryTest extends TestCase
 
     public function test_gallery_filters_by_day_and_paginates(): void
     {
-        $days = Trip::firstOrFail()->days()->orderBy('day_number')->get();
+        $days = Trip::firstOrFail()->days()->where('day_number', '>', 0)->orderBy('day_number')->get();
         foreach (range(1, 19) as $index) {
             Gallery::create(['trip_day_id' => $days[0]->id, 'uploader_name' => 'Admin', 'path' => 'gallery/'.$index.'.jpg']);
         }
@@ -107,7 +132,7 @@ class GalleryTest extends TestCase
 
     public function test_multiple_images_are_ordered_and_removed_with_the_post(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $admin = $this->admin();
         $this->actingAs($admin)->post(route('gallery.store'), [
             'photos' => [UploadedFile::fake()->image('first.png'), UploadedFile::fake()->image('second.png'), UploadedFile::fake()->image('third.png')],
@@ -133,7 +158,7 @@ class GalleryTest extends TestCase
 
     public function test_post_rejects_too_many_or_invalid_images(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $this->actingAs($this->admin());
         $files = array_map(fn (int $number) => UploadedFile::fake()->image($number.'.png'), range(1, 11));
         $this->post(route('gallery.store'), ['photos' => $files, 'trip_day_id' => $day->id])->assertSessionHasErrors('photos');
@@ -146,7 +171,7 @@ class GalleryTest extends TestCase
 
     public function test_public_likes_and_anonymous_comments_are_scoped_to_the_session(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $post = Gallery::create(['trip_day_id' => $day->id, 'uploader_name' => 'Admin', 'path' => 'gallery/old.png']);
         $this->postJson(route('gallery.like', $post))->assertOk()->assertJson(['liked' => true, 'count' => 1]);
         $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page->where('photos.data.0.liked', true)->where('photos.data.0.likesCount', 1)->etc());
@@ -165,7 +190,7 @@ class GalleryTest extends TestCase
 
     public function test_logged_in_comment_owner_can_delete_and_other_users_cannot(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $post = Gallery::create(['trip_day_id' => $day->id, 'uploader_name' => 'Admin', 'path' => 'gallery/old.png']);
         $author = User::factory()->create();
         $this->actingAs($author)->postJson(route('gallery.comments.store', $post), ['body' => 'Halo'])->assertCreated()->assertJson(['author' => $author->name]);
@@ -177,7 +202,7 @@ class GalleryTest extends TestCase
     public function test_logged_in_likes_survive_session_changes_and_cross_trip_posts_are_rejected(): void
     {
         $trip = Trip::firstOrFail();
-        $post = Gallery::create(['trip_day_id' => $trip->days()->firstOrFail()->id, 'uploader_name' => 'Admin', 'path' => 'gallery/local.png']);
+        $post = Gallery::create(['trip_day_id' => $trip->days()->where('day_number', '>', 0)->firstOrFail()->id, 'uploader_name' => 'Admin', 'path' => 'gallery/local.png']);
         $other = Trip::create(['slug' => 'other', 'name' => 'Other', 'start_date' => '2027-01-01', 'end_date' => '2027-01-02']);
         $foreignDay = $other->days()->create(['day_number' => 1, 'date' => '2027-01-01']);
         $foreignPost = Gallery::create(['trip_day_id' => $foreignDay->id, 'uploader_name' => 'Other', 'path' => 'gallery/foreign.png']);
@@ -192,7 +217,7 @@ class GalleryTest extends TestCase
 
     public function test_comments_are_paginated_and_do_not_expose_visitor_tokens(): void
     {
-        $post = Gallery::create(['trip_day_id' => Trip::firstOrFail()->days()->firstOrFail()->id, 'uploader_name' => 'Admin', 'path' => 'gallery/local.png']);
+        $post = Gallery::create(['trip_day_id' => Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail()->id, 'uploader_name' => 'Admin', 'path' => 'gallery/local.png']);
         foreach (range(1, 21) as $number) {
             $post->comments()->create(['author_name' => 'Tamu', 'body' => 'Komentar '.$number, 'visitor_hash' => hash('sha256', 'secret-'.$number)]);
         }

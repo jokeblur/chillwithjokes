@@ -74,6 +74,7 @@ class UserApprovalTest extends TestCase
             ->where('trip.checklistUsers.0.is_approved', false)->etc());
         $this->actingAs($admin)->patch(route('admin.participant-approval.update', $pending))->assertRedirect(route('rundown.index'));
         $this->assertTrue($pending->fresh()->is_approved);
+        $this->actingAs($pending->fresh())->get(route('approval.pending'))->assertRedirect(route('dashboard'));
         $this->actingAs($pending->fresh())->get(route('dashboard'))->assertOk();
         $this->patchJson(route('rundown.checklist', $activity), ['is_checked' => true])->assertOk();
     }

@@ -43,6 +43,7 @@ class GalleryController extends Controller
                 'images' => array_merge([route('gallery.file', $photo)], $photo->images->map(fn (GalleryImage $image) => route('gallery.image', ['gallery' => $photo, 'image' => $image]))->all()),
                 'caption' => $photo->caption,
                 'day' => $photo->tripDay->day_number,
+                'dayLabel' => $photo->tripDay->day_number === 0 ? 'Hari Persiapan' : 'Hari '.$photo->tripDay->day_number,
                 'uploader' => $photo->uploader_name,
                 'uploadedAt' => $photo->created_at?->toIso8601String(),
                 'likesCount' => $photo->likes_count,
@@ -52,7 +53,12 @@ class GalleryController extends Controller
         $user = $request->user();
 
         return Inertia::render('gallery', [
-            'days' => $trip->days()->orderBy('day_number')->get()->map(fn ($day) => ['id' => $day->id, 'number' => $day->day_number, 'date' => $day->date->toDateString()]),
+            'days' => $trip->days()->orderBy('day_number')->get()->map(fn ($day) => [
+                'id' => $day->id,
+                'number' => $day->day_number,
+                'label' => $day->day_number === 0 ? 'Hari Persiapan' : 'Hari '.$day->day_number,
+                'date' => $day->date->toDateString(),
+            ]),
             'photos' => $photos,
             'selectedDay' => isset($filter['day']) ? (int) $filter['day'] : null,
             'canUpload' => $user !== null && $user->is_approved && ($user->hasRole('admin') || ($user->hasRole('peserta') && $peek->granted($request, $trip))),

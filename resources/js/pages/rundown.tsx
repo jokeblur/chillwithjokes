@@ -492,10 +492,6 @@ export default function Rundown({ trip }: { trip: Trip }) {
                             <h1>
                                 Rundown perjalanan<span>.</span>
                             </h1>
-                            <p>
-                                Ikuti setiap rencana dan tandai momen yang sudah
-                                selesai.
-                            </p>
                         </div>
                         {auth.user?.role === 'admin' && (
                             <div className="rundown-admin-buttons">
@@ -538,11 +534,6 @@ export default function Rundown({ trip }: { trip: Trip }) {
                                     </h2>
                                 </div>
                             </div>
-                            <p className="checklist-access-description">
-                                Setujui akun baru terlebih dahulu. Admin selalu
-                                bisa mencentang; izin checklist peserta diatur
-                                terpisah.
-                            </p>
                             {accessMessage && (
                                 <p
                                     className="checklist-access-message"

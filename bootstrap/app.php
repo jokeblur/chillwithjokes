@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureTripApproved;
 use App\Http\Middleware\EnsureTripViewer;
+use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
+            EnsureActiveAccount::class,
             RememberTripLogin::class,
             TrackTripAwards::class,
             AddLinkHeadersForPreloadedAssets::class,

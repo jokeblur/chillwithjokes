@@ -142,7 +142,7 @@ class DashboardController extends Controller
         return [
             ...$data,
             'awardWinners' => $winners,
-            'days' => $trip->days()->orderBy('day_number')->get()->map(fn ($day) => [
+            'days' => $trip->days()->where('day_number', '>', 0)->orderBy('day_number')->get()->map(fn ($day) => [
                 'number' => $day->day_number,
                 'date' => $day->date->toDateString(),
                 'location' => $day->location,

@@ -22,7 +22,10 @@ class TripSeederTest extends TestCase
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         $this->assertSame('2027-01-01', $trip->start_date->toDateString());
         $this->assertSame('2027-01-04', $trip->end_date->toDateString());
-        $this->assertSame([15, 13, 14, 9], $trip->days()->orderBy('day_number')->withCount('activities')->pluck('activities_count')->all());
+        $this->assertSame([15, 13, 14, 9], $trip->days()->where('day_number', '>', 0)->orderBy('day_number')->withCount('activities')->pluck('activities_count')->all());
+        $preparationDay = $trip->days()->where('day_number', 0)->firstOrFail();
+        $this->assertSame('2026-12-31', $preparationDay->date->toDateString());
+        $this->assertSame('Persiapan', $preparationDay->location);
         $this->assertSame(51, Activity::count());
         $this->assertSame(49, Activity::whereNull('start_time')->count());
         $this->assertSame(50, Activity::whereNull('end_time')->count());

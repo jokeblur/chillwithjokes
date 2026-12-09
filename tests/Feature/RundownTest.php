@@ -55,7 +55,7 @@ class RundownTest extends TestCase
 
     public function test_admin_can_manage_activities_but_participants_cannot(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $activity = $day->activities()->firstOrFail();
         $data = ['trip_day_id' => $day->id, 'name' => 'Agenda baru', 'start_time' => null, 'end_time' => null, 'status' => 'belum', 'sort_order' => 100];
         $participant = User::factory()->create();
@@ -79,7 +79,7 @@ class RundownTest extends TestCase
     {
         $admin = User::factory()->create();
         $admin->forceFill(['role' => 'admin'])->save();
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $data = ['trip_day_id' => $day->id, 'name' => 'Agenda', 'start_time' => '12:00', 'end_time' => '10:00', 'status' => 'belum', 'sort_order' => 1];
         $this->actingAs($admin)->post(route('admin.rundown.store'), $data)->assertSessionHasErrors('end_time');
         $this->actingAs($admin)->post(route('admin.rundown.store'), [...$data, 'trip_day_id' => 99999, 'start_time' => null])->assertSessionHasErrors('trip_day_id');
@@ -135,7 +135,7 @@ class RundownTest extends TestCase
 
     public function test_scheduler_completes_start_only_activity_when_the_next_activity_starts(): void
     {
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $breakfast = $day->activities()->create([
             'name' => 'Sarapan',
             'start_time' => '07:00',

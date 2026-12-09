@@ -60,7 +60,7 @@ class GoogleDriveGalleryTest extends TestCase
         $drive->shouldReceive('download')->once()->with('drive:one')->andReturn(new Response(200, ['Content-Type' => 'image/png'], 'image-bytes'));
         $drive->shouldNotReceive('removeFailedUpload');
         $this->app->instance(GoogleDriveGallery::class, $drive);
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $this->actingAs($this->admin())->post(route('gallery.store'), [
             'photos' => [UploadedFile::fake()->image('one.png'), UploadedFile::fake()->image('two.png')],
             'trip_day_id' => $day->id,
@@ -104,7 +104,7 @@ class GoogleDriveGalleryTest extends TestCase
         $drive->shouldReceive('upload')->once()->ordered()->andThrow(new RuntimeException('provider failure'));
         $drive->shouldReceive('removeFailedUpload')->once()->with('drive:one');
         $this->app->instance(GoogleDriveGallery::class, $drive);
-        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $this->actingAs($this->admin())->from(route('gallery.index'))->post(route('gallery.store'), [
             'photos' => [UploadedFile::fake()->image('one.png'), UploadedFile::fake()->image('two.png')],
             'trip_day_id' => $day->id,

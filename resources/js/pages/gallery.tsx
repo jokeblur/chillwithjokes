@@ -26,12 +26,13 @@ import '../../css/rundown.css';
 import '../../css/packing.css';
 import '../../css/gallery.css';
 
-type Day = { id: number; number: number; date: string };
+type Day = { id: number; number: number; label: string; date: string };
 type Post = {
     id: number;
     images: string[];
     caption: string | null;
     day: number;
+    dayLabel: string;
     uploader: string;
     uploadedAt: string | null;
     likesCount: number;
@@ -357,7 +358,7 @@ function UploadForm({
                     <option value="">Pilih hari</option>
                     {days.map((day) => (
                         <option value={day.id} key={day.id}>
-                            Hari {day.number} — {day.date}
+                            {day.label} — {day.date}
                         </option>
                     ))}
                 </select>
@@ -525,7 +526,7 @@ function PostCard({
                 <div>
                     <strong>{post.uploader}</strong>
                     <small>
-                        Hari {post.day} · {dateLabel(post.uploadedAt)}
+                        {post.dayLabel} · {dateLabel(post.uploadedAt)}
                     </small>
                 </div>
                 {isAdmin && (
@@ -561,7 +562,7 @@ function PostCard({
                         >
                             <img
                                 src={image}
-                                alt={`${post.caption || `Dokumentasi hari ${post.day}`} — foto ${index + 1}`}
+                                alt={`${post.caption || `Dokumentasi ${post.dayLabel.toLowerCase()}`} — foto ${index + 1}`}
                                 loading="lazy"
                             />
                         </a>
@@ -951,7 +952,7 @@ export default function Gallery({
                                     selectedDay === day.id ? 'active' : ''
                                 }
                             >
-                                Hari {day.number}
+                                {day.label}
                             </Link>
                         ))}
                     </nav>
@@ -973,7 +974,7 @@ export default function Gallery({
                                     type="button"
                                     className="gallery-grid-tile"
                                     key={post.id}
-                                    aria-label={`Buka postingan Hari ${post.day} oleh ${post.uploader}${post.caption ? `: ${post.caption}` : ''}`}
+                                    aria-label={`Buka postingan ${post.dayLabel} oleh ${post.uploader}${post.caption ? `: ${post.caption}` : ''}`}
                                     onClick={() => {
                                         setSelectedPost(post);
                                         setDetailOpen(true);
@@ -981,7 +982,7 @@ export default function Gallery({
                                 >
                                     <img
                                         src={post.images[0]}
-                                        alt={`${post.caption || `Dokumentasi hari ${post.day}`} — foto 1`}
+                                        alt={`${post.caption || `Dokumentasi ${post.dayLabel.toLowerCase()}`} — foto 1`}
                                         loading="lazy"
                                     />
                                     <span className="gallery-grid-overlay">

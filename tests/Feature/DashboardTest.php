@@ -187,8 +187,9 @@ class DashboardTest extends TestCase
         ])->assertRedirect(route('dashboard'));
         $this->assertSame(
             ['2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08'],
-            $trip->days()->orderBy('day_number')->get()->map(fn ($item) => $item->date->toDateString())->all(),
+            $trip->days()->where('day_number', '>', 0)->orderBy('day_number')->get()->map(fn ($item) => $item->date->toDateString())->all(),
         );
+        $this->assertSame('2027-01-01', $trip->days()->where('day_number', 0)->firstOrFail()->date->toDateString());
         $this->assertSame($day->id, $activity->fresh()->trip_day_id);
         $this->assertTrue($activity->checklist->is_checked);
         $this->assertSame('2027-01-02', $stay->fresh()->check_in->toDateString());
@@ -202,10 +203,11 @@ class DashboardTest extends TestCase
         ])->assertRedirect();
         $this->assertSame(
             ['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06'],
-            $trip->days()->orderBy('day_number')->get()->map(fn ($item) => $item->date->toDateString())->all(),
+            $trip->days()->where('day_number', '>', 0)->orderBy('day_number')->get()->map(fn ($item) => $item->date->toDateString())->all(),
         );
+        $this->assertSame('2026-12-30', $trip->days()->where('day_number', 0)->firstOrFail()->date->toDateString());
         $this->seed(TripSeeder::class);
-        $this->assertSame(7, $trip->days()->count());
+        $this->assertSame(7, $trip->days()->where('day_number', '>', 0)->count());
     }
 
     public function test_dates_cannot_be_changed_by_guests_or_participants_or_to_invalid_ranges(): void
@@ -246,7 +248,7 @@ class DashboardTest extends TestCase
         $photo->delete();
         $this->patch(route('admin.trip-dates.update'), $dates)->assertRedirect();
         $this->seed(TripSeeder::class);
-        $this->assertSame(7, $trip->days()->count());
+        $this->assertSame(7, $trip->days()->where('day_number', '>', 0)->count());
         $this->assertSame('2027-02-07', $trip->days()->orderByDesc('day_number')->firstOrFail()->date->toDateString());
     }
 
@@ -271,7 +273,7 @@ class DashboardTest extends TestCase
             ->patch(route('admin.trip-dates.update'), [
                 'start_date' => '2027-01-01', 'end_date' => '2027-01-01',
             ])->assertRedirect();
-        $this->assertSame(1, $trip->days()->count());
+        $this->assertSame(1, $trip->days()->where('day_number', '>', 0)->count());
         $this->assertSame('2027-01-01', $trip->fresh()->end_date->toDateString());
     }
 }

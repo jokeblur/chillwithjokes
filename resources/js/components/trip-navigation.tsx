@@ -39,6 +39,7 @@ export function TripNavigation({
         | 'packing'
         | 'info'
         | 'gallery'
+        | 'participants'
         | 'profile';
 }) {
     const { auth } = usePage().props;
@@ -73,6 +74,21 @@ export function TripNavigation({
                 >
                     <CalendarDays size={19} />
                     <span>Rundown</span>
+                </Link>
+            )}
+            {auth.user?.role === 'admin' && (
+                <Link
+                    href="/admin/peserta"
+                    className={
+                        current === 'participants' ? 'trip-nav-active' : ''
+                    }
+                    aria-current={
+                        current === 'participants' ? 'page' : undefined
+                    }
+                    aria-label="Kelola peserta"
+                >
+                    <UsersRound size={19} />
+                    <span>Peserta</span>
                 </Link>
             )}
             {hasTrip && (

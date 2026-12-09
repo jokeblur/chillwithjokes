@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ChecklistAccessController;
+use App\Http\Controllers\Admin\ParticipantManagementController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\GalleryInteractionController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\TripDatesController;
 use App\Http\Controllers\TripDetailsAdminController;
 use App\Http\Controllers\TripDetailsController;
 use App\Http\Controllers\TripNameController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [PeekController::class, 'home'])->name('home');
@@ -38,7 +40,11 @@ Route::middleware('trip.viewer')->group(function () {
 
 Route::redirect('email/verify', '/dashboard')->middleware('auth')->name('verification.notice');
 
-Route::middleware('auth')->get('menunggu-persetujuan', function () {
+Route::middleware('auth')->get('menunggu-persetujuan', function (Request $request) {
+    if ($request->user()->is_approved) {
+        return to_route('dashboard');
+    }
+
     return inertia('auth/approval-pending');
 })->name('approval.pending');
 
@@ -53,6 +59,11 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::redirect('/', '/dashboard')->name('home');
+        Route::get('peserta', [ParticipantManagementController::class, 'index'])->name('participants.index');
+        Route::post('peserta/{user}/reset-password', [ParticipantManagementController::class, 'sendPasswordReset'])
+            ->middleware('throttle:10,1')->name('participants.password-reset');
+        Route::patch('peserta/{user}/status', [ParticipantManagementController::class, 'updateStatus'])->name('participants.status');
+        Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::patch('trip-dates', TripDatesController::class)->name('trip-dates.update');
         Route::patch('trip-name', TripNameController::class)->name('trip-name.update');
         Route::get('google-drive/connect', [GoogleDriveConnectionController::class, 'connect'])->name('google-drive.connect');

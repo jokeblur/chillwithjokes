@@ -20,7 +20,7 @@ class RundownController extends Controller
     {
         $trip = $this->trip();
         $user = $request->user();
-        $days = $trip->days()->with([
+        $days = $trip->days()->where('day_number', '>', 0)->with([
             'activities' => fn ($query) => $query->orderBy('sort_order')->orderBy('id'),
             'activities.picAssignment.participant',
             'activities.checklist.changedBy',

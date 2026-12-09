@@ -100,6 +100,14 @@ class TripSeeder extends Seeder
                 ],
             ];
 
+            $trip->days()->firstOrCreate(
+                ['day_number' => 0],
+                [
+                    'date' => $trip->start_date->copy()->subDay()->toDateString(),
+                    'location' => 'Persiapan',
+                ],
+            );
+
             foreach ($days as $index => $data) {
                 if ($index >= $trip->start_date->diffInDays($trip->end_date) + 1) {
                     continue;
