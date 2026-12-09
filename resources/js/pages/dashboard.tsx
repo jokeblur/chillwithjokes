@@ -593,7 +593,7 @@ export default function Dashboard({
     const [celebrating, setCelebrating] = useState(peekCelebration);
     const closeCelebration = useCallback(() => setCelebrating(false), []);
     const firstName = auth.user?.name.trim().split(/\s+/)[0] ?? 'Tamu';
-    const liveStatus = useTripLive(
+    useTripLive(
         trip?.id ?? null,
         !auth.user,
         'activity.changed',
@@ -683,9 +683,6 @@ export default function Dashboard({
                     </section>
                 ) : (
                     <div className="trip-content">
-                        <p className="trip-live-status" role="status">
-                            {liveStatus}
-                        </p>
                         <section
                             className="trip-hero trip-hero-artwork"
                             aria-labelledby="trip-title"
