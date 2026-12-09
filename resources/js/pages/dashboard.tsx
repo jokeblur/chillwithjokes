@@ -749,7 +749,9 @@ export default function Dashboard({
                                     PETUALANGAN KITA
                                 </p>
                                 <h2>
-                                    Semua berawal dari sini<span>.</span>
+                                    {trip.period === 'upcoming'
+                                        ? 'PETUALANGAN AKAN DIMULAI'
+                                        : 'PETUALANGAN DIMULAI !!'}
                                 </h2>
                                 <p>
                                     Hitung mundur, lihat rencana, dan nikmati

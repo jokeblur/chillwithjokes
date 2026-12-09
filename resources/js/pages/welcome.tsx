@@ -292,7 +292,9 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                         <div>
                             <p className="trip-overline">PETUALANGAN KITA</p>
                             <h2>
-                                Semua berawal dari sini<span>.</span>
+                                {trip.period === 'upcoming'
+                                    ? 'PETUALANGAN AKAN DIMULAI'
+                                    : 'PETUALANGAN DIMULAI !!'}
                             </h2>
                             <p>
                                 Hitung mundur dan ikuti cerita perjalanan kita.

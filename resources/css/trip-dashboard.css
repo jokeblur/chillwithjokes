@@ -354,6 +354,7 @@
 .trip-intro h2 {
     margin: 0;
     font-size: 28px;
+    font-weight: 900;
     letter-spacing: -0.04em;
 }
 .trip-intro h2 span {
