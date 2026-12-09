@@ -410,7 +410,8 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                         </section>
                     </div>
                     <footer className="trip-footer">
-                        DIBUAT UNTUK KEBERSAMAAN <span>✦</span> {tripBrand} 2027
+                        DIBUAT UNTUK KEBERSAMAAN BY JOKE"D"BLUR
+                        <span>✦</span> {tripBrand} 2027
                     </footer>
                 </main>
             ) : (
