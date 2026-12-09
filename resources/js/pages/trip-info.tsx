@@ -1,5 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    ChevronLeft,
+    ChevronRight,
     LogOut,
     Pencil,
     Plus,
@@ -520,9 +522,22 @@ export default function TripInfo({ trip }: { trip: Trip }) {
     const isAdmin = auth.user?.role === 'admin';
     const live = useTripLive(trip.id, !auth.user, 'trip.details.changed');
     const [kind, setKind] = useState<Kind>('participants');
+    const [picPage, setPicPage] = useState(1);
     const [editing, setEditing] = useState<Edit | null>(null);
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
+    const picPageSize = 5;
+    const picPageCount = Math.ceil(trip.pics.length / picPageSize);
+    const currentPicPage = Math.min(picPage, Math.max(picPageCount, 1));
+    const items = trip[kind];
+    const visibleItems =
+        kind === 'pics'
+            ? trip.pics.slice(
+                  (currentPicPage - 1) * picPageSize,
+                  currentPicPage * picPageSize,
+              )
+            : items;
+
     function remove(edit: Edit) {
         if (
             !edit.item ||
@@ -661,6 +676,7 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                                 aria-current={kind === key ? 'page' : undefined}
                                 onClick={() => {
                                     setKind(key);
+                                    setPicPage(1);
                                     setEditing(null);
                                     setMessage('');
                                 }}
@@ -683,14 +699,14 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                         </p>
                     )}
                     <div className="info-grid">
-                        {trip[kind].length === 0 ? (
+                        {items.length === 0 ? (
                             <section className="trip-card">
                                 <p className="trip-empty">
                                     Belum ada data {labels[kind].toLowerCase()}.
                                 </p>
                             </section>
                         ) : (
-                            trip[kind].map((item) => (
+                            visibleItems.map((item) => (
                                 <article
                                     className="trip-card info-card"
                                     key={item.id}
@@ -845,6 +861,38 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                             ))
                         )}
                     </div>
+                    {kind === 'pics' && picPageCount > 1 && (
+                        <nav
+                            className="info-pagination"
+                            aria-label="Halaman penanggung jawab"
+                        >
+                            <button
+                                type="button"
+                                className="rundown-secondary"
+                                disabled={currentPicPage === 1}
+                                onClick={() =>
+                                    setPicPage(currentPicPage - 1)
+                                }
+                            >
+                                <ChevronLeft size={16} />
+                                Sebelumnya
+                            </button>
+                            <span aria-live="polite">
+                                Halaman {currentPicPage} dari {picPageCount}
+                            </span>
+                            <button
+                                type="button"
+                                className="rundown-secondary"
+                                disabled={currentPicPage === picPageCount}
+                                onClick={() =>
+                                    setPicPage(currentPicPage + 1)
+                                }
+                            >
+                                Berikutnya
+                                <ChevronRight size={16} />
+                            </button>
+                        </nav>
+                    )}
                 </div>
             </main>
             <TripNavigation mobile hasTrip current="info" />
