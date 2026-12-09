@@ -225,8 +225,26 @@
     );
 }
 .trip-hero-artwork {
-    background: #0d432c url('../images/family-trip-hero.jpg') right center /
-        auto 100% no-repeat;
+    background: #0d432c;
+}
+.trip-hero-artwork::after {
+    position: absolute;
+    z-index: -2;
+    inset: -10px 0;
+    content: '';
+    pointer-events: none;
+    background: url('../images/family-trip-hero.jpg') right center / auto
+        calc(100% + 20px) no-repeat;
+    animation: hero-artwork-float 6s ease-in-out infinite;
+}
+@keyframes hero-artwork-float {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(-8px);
+    }
 }
 .trip-hero-artwork::before {
     background: linear-gradient(
@@ -766,8 +784,11 @@
     .trip-hero-artwork {
         display: block;
         padding: 340px 23px 27px;
+    }
+    .trip-hero-artwork::after {
+        inset: -8px 0;
         background-position: center top;
-        background-size: auto 320px;
+        background-size: auto 336px;
     }
     .trip-hero-artwork::before {
         background: linear-gradient(
@@ -880,6 +901,10 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .trip-hero-artwork::after {
+        animation: none;
+    }
+
     .trip-dashboard * {
         scroll-behavior: auto !important;
         transition-duration: 0s !important;
