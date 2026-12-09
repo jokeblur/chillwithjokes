@@ -163,7 +163,7 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                         <section className="trip-hero trip-hero-artwork public-hero">
                             <div className="trip-hero-content">
                                 <span className="trip-eyebrow">
-                                    <span /> THE FAMILY GETAWAY
+                                    <span /> COLLAB KLINIK MATA PEC DAN OPTIK MELATI
                                 </span>
                                 <p className="trip-hero-kicker">
                                     Waktu untuk menjelajah bersama.

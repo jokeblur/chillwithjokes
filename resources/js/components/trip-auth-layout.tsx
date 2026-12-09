@@ -37,7 +37,7 @@ export default function TripAuthLayout({
                 <section className="trip-hero account-login-hero">
                     <div className="trip-hero-content">
                         <span className="trip-eyebrow">
-                            <span /> THE FAMILY GETAWAY
+                            <span /> COLLAB KLINIK MATA PEC DAN OPTIK MELATI
                         </span>
                         <p className="trip-hero-kicker">
                             Petualangan dimulai di sini.
