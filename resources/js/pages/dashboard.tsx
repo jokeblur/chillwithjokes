@@ -746,7 +746,7 @@ export default function Dashboard({
                         <section className="trip-intro">
                             <div>
                                 <p className="trip-overline">
-                                    PETUALANGAN KITA
+                                    PETUALANGAN AWAK ISUAK KOLAM
                                 </p>
                                 <h2>
                                     {trip.period === 'upcoming'
