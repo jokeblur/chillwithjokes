@@ -4,6 +4,8 @@ import {
     ArrowDown,
     ArrowUpRight,
     CalendarDays,
+    ChevronLeft,
+    ChevronRight,
     Check,
     Clock3,
     Compass,
@@ -591,8 +593,17 @@ export default function Dashboard({
 }) {
     const { auth } = usePage().props;
     const [celebrating, setCelebrating] = useState(peekCelebration);
+    const [picPage, setPicPage] = useState(1);
     const closeCelebration = useCallback(() => setCelebrating(false), []);
     const firstName = auth.user?.name.trim().split(/\s+/)[0] ?? 'Tamu';
+    const picPageSize = 5;
+    const picPageCount = Math.ceil((trip?.pics.length ?? 0) / picPageSize);
+    const currentPicPage = Math.min(picPage, Math.max(picPageCount, 1));
+    const visiblePics =
+        trip?.pics.slice(
+            (currentPicPage - 1) * picPageSize,
+            currentPicPage * picPageSize,
+        ) ?? [];
     useTripLive(
         trip?.id ?? null,
         !auth.user,
@@ -1086,31 +1097,82 @@ export default function Dashboard({
                                         </span>
                                     </div>
                                     {trip.pics.length ? (
-                                        <div className="trip-pic-list">
-                                            {trip.pics.map((pic) => (
-                                                <div
-                                                    className="trip-pic"
-                                                    key={pic.id}
-                                                >
-                                                    <span className="trip-pic-avatar">
-                                                        {pic.name
-                                                            .charAt(0)
-                                                            .toUpperCase()}
-                                                    </span>
-                                                    <div>
-                                                        <strong>
-                                                            {pic.name}
-                                                        </strong>
-                                                        <span>
-                                                            {pic.responsibility}
-                                                            {pic.phone
-                                                                ? ` · ${pic.phone}`
-                                                                : ''}
+                                        <>
+                                            <div className="trip-pic-list">
+                                                {visiblePics.map((pic) => (
+                                                    <div
+                                                        className="trip-pic"
+                                                        key={pic.id}
+                                                    >
+                                                        <span className="trip-pic-avatar">
+                                                            {pic.name
+                                                                .charAt(0)
+                                                                .toUpperCase()}
                                                         </span>
+                                                        <div>
+                                                            <strong>
+                                                                {pic.name}
+                                                            </strong>
+                                                            <span>
+                                                                {
+                                                                    pic.responsibility
+                                                                }
+                                                                {pic.phone
+                                                                    ? ` · ${pic.phone}`
+                                                                    : ''}
+                                                            </span>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ))}
-                                        </div>
+                                                ))}
+                                            </div>
+                                            {picPageCount > 1 && (
+                                                <nav
+                                                    className="trip-pic-pagination"
+                                                    aria-label="Halaman penanggung jawab"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        disabled={
+                                                            currentPicPage === 1
+                                                        }
+                                                        onClick={() =>
+                                                            setPicPage(
+                                                                currentPicPage -
+                                                                    1,
+                                                            )
+                                                        }
+                                                    >
+                                                        <ChevronLeft
+                                                            size={14}
+                                                        />
+                                                        Sebelumnya
+                                                    </button>
+                                                    <span aria-live="polite">
+                                                        Halaman{' '}
+                                                        {currentPicPage} dari{' '}
+                                                        {picPageCount}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        disabled={
+                                                            currentPicPage ===
+                                                            picPageCount
+                                                        }
+                                                        onClick={() =>
+                                                            setPicPage(
+                                                                currentPicPage +
+                                                                    1,
+                                                            )
+                                                        }
+                                                    >
+                                                        Berikutnya
+                                                        <ChevronRight
+                                                            size={14}
+                                                        />
+                                                    </button>
+                                                </nav>
+                                            )}
+                                        </>
                                     ) : (
                                         <p className="trip-empty">
                                             PIC belum ditambahkan.
