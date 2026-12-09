@@ -3,6 +3,8 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
     Check,
+    ChevronLeft,
+    ChevronRight,
     Clock3,
     Compass,
     MapPin,
@@ -55,8 +57,17 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
     const [loading, setLoading] = useState(false);
     const [question, setQuestion] = useState<string | null>(null);
     const [error, setError] = useState('');
+    const [picPage, setPicPage] = useState(1);
     const requestRef = useRef<AbortController | null>(null);
     const form = useForm({ answer: '', challenge: '' });
+    const picPageSize = 5;
+    const picPageCount = Math.ceil((trip?.pics.length ?? 0) / picPageSize);
+    const currentPicPage = Math.min(picPage, Math.max(picPageCount, 1));
+    const visiblePics =
+        trip?.pics.slice(
+            (currentPicPage - 1) * picPageSize,
+            currentPicPage * picPageSize,
+        ) ?? [];
 
     useEffect(() => () => requestRef.current?.abort(), []);
 
@@ -385,23 +396,66 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                                 </span>
                             </div>
                             {trip.pics.length ? (
-                                <div className="trip-pic-list">
-                                    {trip.pics.map((pic) => (
-                                        <div className="trip-pic" key={pic.id}>
-                                            <span className="trip-pic-avatar">
-                                                {pic.name
-                                                    .charAt(0)
-                                                    .toUpperCase()}
-                                            </span>
-                                            <div>
-                                                <strong>{pic.name}</strong>
-                                                <span>
-                                                    {pic.responsibility}
+                                <>
+                                    <div className="trip-pic-list">
+                                        {visiblePics.map((pic) => (
+                                            <div
+                                                className="trip-pic"
+                                                key={pic.id}
+                                            >
+                                                <span className="trip-pic-avatar">
+                                                    {pic.name
+                                                        .charAt(0)
+                                                        .toUpperCase()}
                                                 </span>
+                                                <div>
+                                                    <strong>{pic.name}</strong>
+                                                    <span>
+                                                        {pic.responsibility}
+                                                    </span>
+                                                </div>
                                             </div>
-                                        </div>
-                                    ))}
-                                </div>
+                                        ))}
+                                    </div>
+                                    {picPageCount > 1 && (
+                                        <nav
+                                            className="trip-pic-pagination"
+                                            aria-label="Halaman penanggung jawab"
+                                        >
+                                            <button
+                                                type="button"
+                                                disabled={currentPicPage === 1}
+                                                onClick={() =>
+                                                    setPicPage(
+                                                        currentPicPage - 1,
+                                                    )
+                                                }
+                                            >
+                                                <ChevronLeft size={14} />
+                                                Sebelumnya
+                                            </button>
+                                            <span aria-live="polite">
+                                                Halaman {currentPicPage} dari{' '}
+                                                {picPageCount}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                disabled={
+                                                    currentPicPage ===
+                                                    picPageCount
+                                                }
+                                                onClick={() =>
+                                                    setPicPage(
+                                                        currentPicPage + 1,
+                                                    )
+                                                }
+                                            >
+                                                Berikutnya
+                                                <ChevronRight size={14} />
+                                            </button>
+                                        </nav>
+                                    )}
+                                </>
                             ) : (
                                 <p className="trip-empty">
                                     PIC belum ditambahkan.
