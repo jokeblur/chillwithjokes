@@ -14,12 +14,24 @@ class ActivityService
 {
     public function isDue(Activity $activity): bool
     {
-        if ($activity->end_time === null) {
+        $deadlineTime = $activity->end_time;
+
+        if ($deadlineTime === null && $activity->start_time !== null) {
+            $deadlineTime = $activity->tripDay->activities()
+                ->whereNotNull('start_time')
+                ->where('start_time', '>', $activity->start_time)
+                ->orderBy('start_time')
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->value('start_time');
+        }
+
+        if ($deadlineTime === null) {
             return false;
         }
 
         $deadline = CarbonImmutable::parse(
-            $activity->tripDay->date->format('Y-m-d').' '.$activity->end_time,
+            $activity->tripDay->date->format('Y-m-d').' '.$deadlineTime,
             'Asia/Jakarta',
         );
 
@@ -36,7 +48,7 @@ class ActivityService
 
             if (! $checked && $this->isDue($activity)) {
                 throw ValidationException::withMessages([
-                    'is_checked' => 'Kegiatan yang jam selesainya sudah terlewat otomatis tetap selesai. Admin dapat mengubah jadwalnya.',
+                    'is_checked' => 'Batas waktu kegiatan sudah terlewat sehingga otomatis tetap selesai. Admin dapat mengubah jadwalnya.',
                 ]);
             }
 
@@ -88,7 +100,7 @@ class ActivityService
             $due = $activity->status !== 'selesai' && $this->isDue($activity);
             if ($oldStatus === 'selesai' && $due) {
                 throw ValidationException::withMessages([
-                    'status' => 'Kegiatan yang jam selesainya sudah terlewat otomatis tetap selesai. Ubah jadwalnya terlebih dahulu.',
+                    'status' => 'Batas waktu kegiatan sudah terlewat sehingga otomatis tetap selesai. Ubah jadwalnya terlebih dahulu.',
                 ]);
             }
             $newStatus = $due ? 'selesai' : $activity->status;

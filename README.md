@@ -73,9 +73,11 @@ sudah terbit; nama peserta dan penghargaan tetap terkunci.
 
 ## Penyelesaian kegiatan otomatis
 
-Kegiatan dengan jam selesai otomatis dicentang saat waktunya tiba; tanpa jam
-selesai tetap ditandai manual. Agenda dashboard menampilkan semua kegiatan hari
-ini, atau hari pertama sebelum perjalanan dan hari terakhir setelah perjalanan.
+Kegiatan otomatis dicentang saat jam selesai tiba. Jika jam selesai tidak diisi,
+kegiatan dicentang saat jam mulai kegiatan berikutnya pada hari yang sama tiba.
+Kegiatan tanpa jam selesai maupun kegiatan berikutnya yang memiliki jam mulai
+tetap ditandai manual. Agenda dashboard menampilkan semua kegiatan hari ini,
+atau hari pertama sebelum perjalanan dan hari terakhir setelah perjalanan.
 Kegiatan yang selesai tetap terlihat dengan coretan untuk tamu Intip, peserta,
 dan admin. Dashboard memperbarui data setiap 30 detik.
 

@@ -12,7 +12,7 @@ class CompleteDueActivities extends Command
 {
     protected $signature = 'trip:complete-due';
 
-    protected $description = 'Tandai kegiatan yang sudah melewati jam selesai sebagai selesai';
+    protected $description = 'Tandai kegiatan yang sudah melewati batas waktu sebagai selesai';
 
     public function handle(ActivityService $activities): int
     {
@@ -20,7 +20,9 @@ class CompleteDueActivities extends Command
         $completed = 0;
 
         Activity::query()
-            ->whereNotNull('end_time')
+            ->where(function (Builder $query) {
+                $query->whereNotNull('end_time')->orWhereNotNull('start_time');
+            })
             ->where('status', '!=', 'selesai')
             ->whereHas('tripDay', fn (Builder $query) => $query->whereDate('date', '<=', $today))
             ->orderBy('id')

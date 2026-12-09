@@ -87,7 +87,7 @@ class RundownTest extends TestCase
         $this->assertDatabaseHas('activities', ['name' => 'Agenda', 'start_time' => null, 'end_time' => '10:00']);
     }
 
-    public function test_scheduler_marks_only_activities_with_elapsed_end_time_and_is_idempotent(): void
+    public function test_scheduler_marks_activities_due_by_end_time_or_next_start_and_is_idempotent(): void
     {
         $activity = Activity::where('name', 'Kegiatan off-road')->firstOrFail();
         $noEnd = Activity::where('name', 'Sarapan pagi di villa')->firstOrFail();
@@ -131,6 +131,34 @@ class RundownTest extends TestCase
             'sort_order' => $activity->sort_order,
         ])->assertSessionHasErrors('status');
         $this->assertSame('selesai', $activity->fresh()->status);
+    }
+
+    public function test_scheduler_completes_start_only_activity_when_the_next_activity_starts(): void
+    {
+        $day = Trip::firstOrFail()->days()->firstOrFail();
+        $breakfast = $day->activities()->create([
+            'name' => 'Sarapan',
+            'start_time' => '07:00',
+            'sort_order' => 100,
+            'status' => 'belum',
+        ]);
+        $departure = $day->activities()->create([
+            'name' => 'Berangkat',
+            'start_time' => '08:00',
+            'sort_order' => 101,
+            'status' => 'belum',
+        ]);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 07:59:59', 'Asia/Jakarta'));
+        $this->artisan('trip:complete-due')->assertSuccessful();
+        $this->assertSame('belum', $breakfast->fresh()->status);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 08:00:00', 'Asia/Jakarta'));
+        $this->artisan('trip:complete-due')->assertSuccessful();
+
+        $this->assertSame('selesai', $breakfast->fresh()->status);
+        $this->assertSame('belum', $departure->fresh()->status);
+        $this->assertSame('system', $breakfast->checklist()->firstOrFail()->change_source);
     }
 
     public function test_admin_grants_and_revokes_checklist_access_for_specific_users(): void
