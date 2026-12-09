@@ -1120,7 +1120,7 @@ export default function Dashboard({
                             </div>
                         </div>
                         <footer className="trip-footer">
-                            DIBUAT UNTUK KEBERSAMAAN <span>✦</span> {tripBrand}{' '}
+                            DIBUAT UNTUK KEBERSAMAAN BY JOKE"D"BLUR<span>✦</span> {tripBrand}{' '}
                             2027
                         </footer>
                     </div>
