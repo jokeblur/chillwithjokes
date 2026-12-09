@@ -57,6 +57,91 @@ type CommentsPage = {
     last_page: number;
 };
 
+const maxPhotoBytes = 5 * 1024 * 1024;
+const webpQualities = [0.92, 0.88, 0.84, 0.8];
+
+function loadImage(file: File): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(image);
+        };
+        image.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error(`Foto "${file.name}" tidak bisa dibaca browser.`));
+        };
+        image.src = url;
+    });
+}
+
+function encodeWebp(
+    canvas: HTMLCanvasElement,
+    quality: number,
+): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+        canvas.toBlob(
+            (blob) => {
+                if (!blob || blob.type !== 'image/webp') {
+                    reject(new Error('Browser tidak mendukung kompresi WebP.'));
+                    return;
+                }
+
+                resolve(blob);
+            },
+            'image/webp',
+            quality,
+        );
+    });
+}
+
+async function compressPhoto(file: File): Promise<File> {
+    if (file.size <= maxPhotoBytes) return file;
+
+    const image = await loadImage(file);
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+
+    if (!context) {
+        throw new Error(`Foto "${file.name}" tidak bisa diproses browser.`);
+    }
+
+    context.drawImage(image, 0, 0, width, height);
+
+    let compressed: Blob | null = null;
+    try {
+        for (const quality of webpQualities) {
+            const result = await encodeWebp(canvas, quality);
+            if (result.size <= maxPhotoBytes) {
+                compressed = result;
+                break;
+            }
+        }
+    } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+    }
+
+    if (!compressed) {
+        throw new Error(
+            `Foto "${file.name}" masih lebih dari 5 MB setelah dikompres. Resolusi tidak diubah; pilih foto lain atau kompres manual.`,
+        );
+    }
+
+    const extension = file.name.lastIndexOf('.');
+    const baseName = extension > 0 ? file.name.slice(0, extension) : file.name;
+
+    return new File([compressed], `${baseName}.webp`, {
+        type: 'image/webp',
+        lastModified: file.lastModified,
+    });
+}
+
 function dateLabel(date: string | null): string {
     return date
         ? new Intl.DateTimeFormat('id-ID', {
@@ -113,6 +198,8 @@ function UploadForm({
         caption: string;
     }>({ photos: [], trip_day_id: '', caption: '' });
     const [message, setMessage] = useState('');
+    const [compressionStatus, setCompressionStatus] = useState('');
+    const [compressing, setCompressing] = useState(false);
     const [previews, setPreviews] = useState<string[]>([]);
     useEffect(() => {
         const urls = form.data.photos.map((file) => URL.createObjectURL(file));
@@ -126,7 +213,7 @@ function UploadForm({
             setMessage('Pilih 1 sampai 10 foto.');
             return;
         }
-        if (form.data.photos.some((photo) => photo.size > 5 * 1024 * 1024)) {
+        if (form.data.photos.some((photo) => photo.size > maxPhotoBytes)) {
             setMessage('Ukuran setiap foto maksimal 5 MB.');
             return;
         }
@@ -146,6 +233,53 @@ function UploadForm({
             },
         });
     }
+
+    async function preparePhotos(selected: File[]) {
+        setMessage('');
+        setCompressionStatus('');
+        form.setData('photos', []);
+
+        if (selected.length > 10) {
+            setMessage('Pilih maksimal 10 foto.');
+            return;
+        }
+
+        if (selected.length === 0) return;
+
+        setCompressing(true);
+        const prepared: File[] = [];
+        let compressedCount = 0;
+
+        try {
+            for (const [index, photo] of selected.entries()) {
+                setCompressionStatus(
+                    photo.size > maxPhotoBytes
+                        ? `Mengompres foto ${index + 1} dari ${selected.length} tanpa mengubah resolusi…`
+                        : `Menyiapkan foto ${index + 1} dari ${selected.length}…`,
+                );
+                const result = await compressPhoto(photo);
+                if (result !== photo) compressedCount++;
+                prepared.push(result);
+            }
+
+            form.setData('photos', prepared);
+            setCompressionStatus(
+                compressedCount > 0
+                    ? `${compressedCount} foto dikompres ke WebP kualitas tinggi; resolusi tetap.`
+                    : '',
+            );
+        } catch (reason) {
+            setCompressionStatus('');
+            setMessage(
+                reason instanceof Error
+                    ? reason.message
+                    : 'Foto gagal dikompres. Coba pilih foto lain.',
+            );
+        } finally {
+            setCompressing(false);
+        }
+    }
+
     return (
         <section className="trip-card gallery-composer">
             <div className="gallery-composer-heading">
@@ -169,21 +303,25 @@ function UploadForm({
             </p>
             <form className="packing-form" onSubmit={submit}>
                 <label htmlFor="gallery-photo">
-                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto)
+                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto).
+                    Foto besar dikompres otomatis tanpa mengubah resolusi.
                 </label>
                 <input
                     id="gallery-photo"
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     multiple
+                    disabled={compressing || form.processing}
                     onChange={(event) => {
-                        form.setData(
-                            'photos',
+                        void preparePhotos(
                             Array.from(event.target.files ?? []),
                         );
                         event.target.value = '';
                     }}
                 />
+                {compressionStatus && (
+                    <p role="status">{compressionStatus}</p>
+                )}
                 {previews.length > 0 && (
                     <div className="gallery-preview-list">
                         {previews.map((url, index) => (
@@ -246,10 +384,14 @@ function UploadForm({
                 <button
                     type="submit"
                     className="rundown-primary"
-                    disabled={form.processing}
+                    disabled={form.processing || compressing}
                 >
                     <Send size={16} />{' '}
-                    {form.processing ? 'Membagikan…' : 'Bagikan postingan'}
+                    {compressing
+                        ? 'Menyiapkan foto…'
+                        : form.processing
+                          ? 'Membagikan…'
+                          : 'Bagikan postingan'}
                 </button>
             </form>
         </section>
