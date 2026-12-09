@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Competition;
 use App\Models\CompetitionResult;
+use App\Models\PicAssignment;
 use App\Models\Trip;
 use App\Models\User;
 use Database\Seeders\TripDetailsSeeder;
@@ -38,6 +39,33 @@ class TripDetailsTest extends TestCase
         $this->assertSame(3, $trip->accommodations()->count());
         $this->assertSame(13, $trip->supplies()->count());
         $this->assertDatabaseHas('accommodations', ['name' => 'Penginapan baru']);
+    }
+
+    public function test_trip_officer_roles_are_available_as_pic_responsibilities(): void
+    {
+        $trip = Trip::firstOrFail();
+        $participant = $trip->participants()->create(['name' => 'Ayu']);
+        $responsibilities = ['Ketua Rombongan', 'Sekretaris', 'Bendahara'];
+
+        $this->actingAs($this->admin())
+            ->get(route('trip-info.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('trip.responsibilities', PicAssignment::RESPONSIBILITIES)
+                ->etc());
+
+        foreach ($responsibilities as $responsibility) {
+            $this->post(route('admin.trip-details.store', 'pics'), [
+                'participant_id' => $participant->id,
+                'responsibility' => $responsibility,
+            ])->assertRedirect();
+        }
+
+        foreach ($responsibilities as $responsibility) {
+            $this->assertDatabaseHas('pic_assignments', [
+                'participant_id' => $participant->id,
+                'responsibility' => $responsibility,
+            ]);
+        }
     }
 
     public function test_peek_guests_receive_no_private_details_but_signed_in_users_do(): void

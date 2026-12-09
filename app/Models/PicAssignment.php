@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['trip_id', 'participant_id', 'responsibility', 'description'])]
 class PicAssignment extends Model
 {
-    public const RESPONSIBILITIES = ['Transportasi', 'Konsumsi', 'Acara dan perlombaan', 'Dokumentasi', 'Perlengkapan'];
+    public const RESPONSIBILITIES = ['Transportasi', 'Konsumsi', 'Acara dan perlombaan', 'Dokumentasi', 'Perlengkapan', 'Ketua Rombongan', 'Sekretaris', 'Bendahara'];
 
     /** @return BelongsTo<Trip, $this> */
     public function trip(): BelongsTo
