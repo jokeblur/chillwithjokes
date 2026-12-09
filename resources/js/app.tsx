@@ -32,6 +32,7 @@ void createInertiaApp({
                 name === 'awards' ||
                 name === 'certificate' ||
                 name === 'personal-packing' ||
+                name === 'admin/participants' ||
                 name === 'auth/login' ||
                 name === 'auth/register' ||
                 name === 'settings/profile':

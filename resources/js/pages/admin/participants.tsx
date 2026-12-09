@@ -1,11 +1,14 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    ArrowUpRight,
     KeyRound,
     LogOut,
+    Search,
     TentTree,
     Trash2,
     UserCheck,
     UserX,
+    UsersRound,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -13,11 +16,10 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { dashboard, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
 import '../../../css/trip-dashboard.css';
+import '../../../css/participants.css';
 
 type Participant = {
     id: number;
@@ -49,6 +51,7 @@ export default function Participants({
     participantStatus,
 }: Props) {
     const { auth } = usePage().props;
+    const firstName = auth.user?.name.trim().split(/\s+/)[0] ?? 'Tamu';
     const [processingId, setProcessingId] = useState<number | null>(null);
 
     function sendPasswordReset(participant: Participant) {
@@ -92,7 +95,7 @@ export default function Participants({
     }
 
     return (
-        <div className="trip-dashboard">
+        <div className="trip-dashboard participants-page">
             <Head title="Kelola peserta" />
             <aside className="trip-sidebar">
                 <Link href={dashboard()} aria-label="Beranda trip">
@@ -104,9 +107,9 @@ export default function Participants({
                     <div className="trip-sidebar-note">
                         <TentTree size={20} />
                         <span>
-                            Kelola akun peserta,
+                            Jalan bersama,
                             <br />
-                            <strong>jaga perjalanan bersama.</strong>
+                            <strong>cerita selamanya.</strong>
                         </span>
                     </div>
                     <Link
@@ -127,8 +130,10 @@ export default function Participants({
                         </Link>
                     </div>
                     <div className="trip-topbar-greeting">
-                        <span>{tripBrand} 2027</span>
-                        <strong>Kelola peserta</strong>
+                        <span>SELAMAT DATANG DI {tripBrand}</span>
+                        <strong>
+                            Halo, {firstName} <span aria-hidden="true">✦</span>
+                        </strong>
                     </div>
                     <Link
                         href={profile()}
@@ -136,30 +141,51 @@ export default function Participants({
                         aria-label="Buka pengaturan profil"
                     >
                         <span className="trip-profile-avatar">
-                            {auth.user?.name?.charAt(0).toUpperCase()}
+                            {firstName.charAt(0).toUpperCase()}
                         </span>
+                        <span className="trip-profile-details">
+                            <strong>{auth.user?.name ?? 'Tamu'}</strong>
+                            <small>
+                                {auth.user?.role === 'admin'
+                                    ? 'Admin'
+                                    : auth.user
+                                      ? 'Peserta'
+                                      : 'Masuk'}
+                            </small>
+                        </span>
+                        <ArrowUpRight size={16} />
                     </Link>
                 </header>
-                <div className="trip-content space-y-5">
-                    <section className="trip-card space-y-4">
-                        <div>
+                <div className="trip-content participants-content">
+                    <section className="participants-intro">
+                        <span className="participants-intro-icon">
+                            <UsersRound size={23} />
+                        </span>
+                        <div className="participants-intro-copy">
                             <p className="trip-overline">ADMINISTRASI TRIP</p>
-                            <h1 className="text-2xl font-bold">
-                                Kelola akun peserta
-                            </h1>
-                            <p className="mt-2 text-sm text-muted-foreground">
+                            <h1>Kelola peserta</h1>
+                            <p>
                                 Atur akses akun, kirim tautan reset password,
                                 atau hapus akun tanpa menghilangkan riwayat
                                 trip.
                             </p>
                         </div>
+                        <span className="participants-total">
+                            <UsersRound size={16} />
+                            {participants.total} peserta
+                        </span>
+                    </section>
 
+                    <section
+                        className="trip-card participants-panel"
+                        aria-label="Daftar peserta"
+                    >
                         {participantStatus && (
                             <p
-                                className={`rounded-lg px-4 py-3 text-sm ${
+                                className={`participants-notice ${
                                     participantStatus.type === 'success'
-                                        ? 'bg-emerald-50 text-emerald-800'
-                                        : 'bg-red-50 text-red-800'
+                                        ? 'is-success'
+                                        : 'is-error'
                                 }`}
                                 role="status"
                             >
@@ -170,73 +196,95 @@ export default function Participants({
                         <form
                             action="/admin/peserta"
                             method="get"
-                            className="flex flex-col gap-2 sm:flex-row"
+                            className="participants-toolbar"
                         >
-                            <Input
+                            <label
+                                className="sr-only"
+                                htmlFor="participant-search"
+                            >
+                                Cari nama atau email peserta
+                            </label>
+                            <input
+                                id="participant-search"
                                 type="search"
                                 name="search"
                                 defaultValue={filters.search}
                                 placeholder="Cari nama atau email peserta"
                                 aria-label="Cari nama atau email peserta"
                             />
-                            <Button type="submit" variant="outline">
+                            <button
+                                type="submit"
+                                className="participants-search-button"
+                            >
+                                <Search size={17} />
                                 Cari
-                            </Button>
+                            </button>
                         </form>
 
-                        <p className="text-sm text-muted-foreground">
+                        <p className="participants-result-count">
                             Menampilkan {participants.from ?? 0}–
                             {participants.to ?? 0} dari {participants.total}{' '}
                             peserta.
                         </p>
 
-                        <div className="grid gap-3">
+                        <div className="participants-list">
                             {participants.data.length === 0 ? (
-                                <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                                    Tidak ada peserta yang cocok dengan
-                                    pencarian.
-                                </p>
+                                <div className="participants-empty">
+                                    <UsersRound size={25} />
+                                    <p>
+                                        Tidak ada peserta yang cocok dengan
+                                        pencarian.
+                                    </p>
+                                </div>
                             ) : (
                                 participants.data.map((participant) => (
                                     <article
                                         key={participant.id}
-                                        className="flex flex-col gap-4 rounded-xl border border-border p-4 md:flex-row md:items-center md:justify-between"
+                                        className="participant-card"
                                     >
-                                        <div className="min-w-0 space-y-2">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <h2 className="font-semibold">
-                                                    {participant.name}
-                                                </h2>
+                                        <span className="participant-avatar">
+                                            {participant.name
+                                                .charAt(0)
+                                                .toUpperCase()}
+                                        </span>
+                                        <div className="participant-details">
+                                            <div className="participant-heading">
+                                                <h2>{participant.name}</h2>
                                                 <span
-                                                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                                                    className={`participant-badge ${
                                                         participant.isActive
-                                                            ? 'bg-emerald-100 text-emerald-800'
-                                                            : 'bg-slate-100 text-slate-700'
+                                                            ? 'is-active'
+                                                            : 'is-inactive'
                                                     }`}
                                                 >
                                                     {participant.isActive
                                                         ? 'Akun aktif'
                                                         : 'Dinonaktifkan'}
                                                 </span>
-                                                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                                                <span
+                                                    className={`participant-badge ${
+                                                        participant.isApproved
+                                                            ? 'is-approved'
+                                                            : 'is-pending'
+                                                    }`}
+                                                >
                                                     {participant.isApproved
                                                         ? 'Disetujui'
                                                         : 'Menunggu persetujuan'}
                                                 </span>
                                             </div>
-                                            <p className="text-sm break-all text-muted-foreground">
+                                            <p className="participant-email">
                                                 {participant.email}
                                             </p>
-                                            <p className="text-xs text-muted-foreground">
+                                            <p className="participant-joined">
                                                 Terdaftar{' '}
                                                 {participant.createdAt ?? '—'}
                                             </p>
                                         </div>
-                                        <div className="flex flex-wrap gap-2">
-                                            <Button
+                                        <div className="participant-actions">
+                                            <button
                                                 type="button"
-                                                variant="outline"
-                                                size="sm"
+                                                className="participant-action-button is-reset"
                                                 disabled={
                                                     processingId ===
                                                     participant.id
@@ -249,11 +297,10 @@ export default function Participants({
                                             >
                                                 <KeyRound />
                                                 Kirim link reset
-                                            </Button>
-                                            <Button
+                                            </button>
+                                            <button
                                                 type="button"
-                                                variant="outline"
-                                                size="sm"
+                                                className="participant-action-button is-toggle"
                                                 disabled={
                                                     processingId ===
                                                     participant.id
@@ -270,11 +317,10 @@ export default function Participants({
                                                 {participant.isActive
                                                     ? 'Nonaktifkan'
                                                     : 'Aktifkan'}
-                                            </Button>
-                                            <Button
+                                            </button>
+                                            <button
                                                 type="button"
-                                                variant="destructive"
-                                                size="sm"
+                                                className="participant-action-button is-delete"
                                                 disabled={
                                                     processingId ===
                                                     participant.id
@@ -287,7 +333,7 @@ export default function Participants({
                                             >
                                                 <Trash2 />
                                                 Hapus
-                                            </Button>
+                                            </button>
                                         </div>
                                     </article>
                                 ))
@@ -295,19 +341,22 @@ export default function Participants({
                         </div>
 
                         {participants.last_page > 1 && (
-                            <div className="flex items-center justify-between gap-4 pt-2">
+                            <nav
+                                className="participants-pagination"
+                                aria-label="Navigasi halaman peserta"
+                            >
                                 {participants.prev_page_url ? (
                                     <Link
                                         href={participants.prev_page_url}
                                         preserveScroll
-                                        className="text-sm font-semibold text-primary"
+                                        className="participants-page-link"
                                     >
                                         Sebelumnya
                                     </Link>
                                 ) : (
-                                    <span />
+                                    <span className="participants-page-placeholder" />
                                 )}
-                                <span className="text-sm text-muted-foreground">
+                                <span className="participants-page-label">
                                     Halaman {participants.current_page} dari{' '}
                                     {participants.last_page}
                                 </span>
@@ -315,14 +364,14 @@ export default function Participants({
                                     <Link
                                         href={participants.next_page_url}
                                         preserveScroll
-                                        className="text-sm font-semibold text-primary"
+                                        className="participants-page-link"
                                     >
                                         Berikutnya
                                     </Link>
                                 ) : (
-                                    <span />
+                                    <span className="participants-page-placeholder" />
                                 )}
-                            </div>
+                            </nav>
                         )}
                     </section>
                 </div>
