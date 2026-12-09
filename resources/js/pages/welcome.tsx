@@ -174,7 +174,8 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                         <section className="trip-hero trip-hero-artwork public-hero">
                             <div className="trip-hero-content">
                                 <span className="trip-eyebrow">
-                                    <span /> COLLAB KLINIK MATA PEC DAN OPTIK MELATI
+                                    <span /> COLLAB KLINIK MATA PEC DAN OPTIK
+                                    MELATI
                                 </span>
                                 <p className="trip-hero-kicker">
                                     Waktu untuk menjelajah bersama.
@@ -437,7 +438,9 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                                                 Sebelumnya
                                             </button>
                                             <span aria-live="polite">
-                                                Halaman {currentPicPage} dari{' '}
+                                                Halaman {
+                                                    currentPicPage
+                                                } dari{' '}
                                                 {picPageCount}
                                             </span>
                                             <button

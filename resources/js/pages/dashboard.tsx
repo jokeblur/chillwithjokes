@@ -608,13 +608,7 @@ export default function Dashboard({
             (currentPicPage - 1) * picPageSize,
             currentPicPage * picPageSize,
         ) ?? [];
-    useTripLive(
-        trip?.id ?? null,
-        !auth.user,
-        'activity.changed',
-        true,
-    );
-
+    useTripLive(trip?.id ?? null, !auth.user, 'activity.changed', true);
 
     return (
         <div className="trip-dashboard" id="beranda">
@@ -704,7 +698,8 @@ export default function Dashboard({
                         >
                             <div className="trip-hero-content">
                                 <span className="trip-eyebrow">
-                                    <span /> COLLAB KLINIK MATA PEC DAN OPTIK MELATI
+                                    <span /> COLLAB KLINIK MATA PEC DAN OPTIK
+                                    MELATI
                                 </span>
                                 <p className="trip-hero-kicker">
                                     Waktu untuk menjelajah bersama.
@@ -1162,9 +1157,8 @@ export default function Dashboard({
                                                         Sebelumnya
                                                     </button>
                                                     <span aria-live="polite">
-                                                        Halaman{' '}
-                                                        {currentPicPage} dari{' '}
-                                                        {picPageCount}
+                                                        Halaman {currentPicPage}{' '}
+                                                        dari {picPageCount}
                                                     </span>
                                                     <button
                                                         type="button"
@@ -1196,8 +1190,8 @@ export default function Dashboard({
                             </div>
                         </div>
                         <footer className="trip-footer">
-                            DIBUAT UNTUK KEBERSAMAAN BY JOKE"D"BLUR<span>✦</span> {tripBrand}{' '}
-                            2027
+                            DIBUAT UNTUK KEBERSAMAAN BY JOKE"D"BLUR
+                            <span>✦</span> {tripBrand} 2027
                         </footer>
                     </div>
                 )}

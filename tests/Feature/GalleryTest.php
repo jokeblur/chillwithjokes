@@ -50,6 +50,9 @@ class GalleryTest extends TestCase
         $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page
             ->where('photos.data.0.caption', 'Kenangan hari pertama')->where('photos.data.0.uploader', $admin->name)->where('photos.data.0.day', 1)->etc());
         $this->get(route('gallery.file', $photo))->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $download = $this->get(route('gallery.file', ['gallery' => $photo, 'download' => 1]))->assertOk();
+        $this->assertStringContainsString('attachment', $download->headers->get('content-disposition'));
+        $this->assertStringContainsString("foto-galeri-{$photo->id}.png", $download->headers->get('content-disposition'));
         $this->actingAs(User::factory()->create())->delete(route('admin.gallery.destroy', $photo))->assertForbidden();
         $this->actingAs($admin)->delete(route('admin.gallery.destroy', $photo))->assertRedirect(route('gallery.index'));
         Storage::disk('local')->assertMissing($photo->path);
@@ -117,6 +120,9 @@ class GalleryTest extends TestCase
         $this->assertSame([1, 2], $images->pluck('position')->all());
         $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page->has('photos.data.0.images', 3)->etc());
         $this->get(route('gallery.image', ['gallery' => $post, 'image' => $images[0]]))->assertOk();
+        $download = $this->get(route('gallery.image', ['gallery' => $post, 'image' => $images[0], 'download' => 1]))->assertOk();
+        $this->assertStringContainsString('attachment', $download->headers->get('content-disposition'));
+        $this->assertStringContainsString("foto-galeri-{$post->id}-1.png", $download->headers->get('content-disposition'));
         $paths = [$post->path, ...$images->pluck('path')->all()];
         $this->delete(route('admin.gallery.destroy', $post))->assertRedirect();
         foreach ($paths as $path) {

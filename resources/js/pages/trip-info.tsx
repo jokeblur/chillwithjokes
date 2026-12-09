@@ -911,9 +911,7 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                                 type="button"
                                 className="rundown-secondary"
                                 disabled={currentPicPage === 1}
-                                onClick={() =>
-                                    setPicPage(currentPicPage - 1)
-                                }
+                                onClick={() => setPicPage(currentPicPage - 1)}
                             >
                                 <ChevronLeft size={16} />
                                 Sebelumnya
@@ -925,9 +923,7 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                                 type="button"
                                 className="rundown-secondary"
                                 disabled={currentPicPage === picPageCount}
-                                onClick={() =>
-                                    setPicPage(currentPicPage + 1)
-                                }
+                                onClick={() => setPicPage(currentPicPage + 1)}
                             >
                                 Berikutnya
                                 <ChevronRight size={16} />

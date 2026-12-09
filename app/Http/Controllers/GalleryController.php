@@ -64,22 +64,22 @@ class GalleryController extends Controller
         ]);
     }
 
-    public function file(Gallery $gallery): StreamedResponse
+    public function file(Request $request, Gallery $gallery): StreamedResponse
     {
         $this->ensureCurrentTrip($gallery);
 
-        return $this->respondFile($gallery->path);
+        return $this->respondFile($gallery->path, $request->boolean('download'), 'foto-galeri-'.$gallery->id);
     }
 
-    public function image(Gallery $gallery, GalleryImage $image): StreamedResponse
+    public function image(Request $request, Gallery $gallery, GalleryImage $image): StreamedResponse
     {
         $this->ensureCurrentTrip($gallery);
         abort_unless($image->gallery_id === $gallery->id, 404);
 
-        return $this->respondFile($image->path);
+        return $this->respondFile($image->path, $request->boolean('download'), 'foto-galeri-'.$gallery->id.'-'.$image->position);
     }
 
-    private function respondFile(string $path): StreamedResponse
+    private function respondFile(string $path, bool $download = false, string $downloadName = 'foto-galeri'): StreamedResponse
     {
         if (str_starts_with($path, 'drive:')) {
             try {
@@ -89,15 +89,38 @@ class GalleryController extends Controller
                 abort(503, 'Foto Google Drive belum dapat ditampilkan.');
             }
             $stream = $result->getBody();
+            $contentType = $result->getHeaderLine('Content-Type');
+            $headers = ['Content-Type' => $contentType, 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'public, max-age=3600'];
+            if ($download) {
+                $mimeType = strtolower(trim(explode(';', $contentType)[0]));
+                $extension = match ($mimeType) {
+                    'image/png' => 'png',
+                    'image/webp' => 'webp',
+                    default => 'jpg',
+                };
+                $headers['Content-Disposition'] = "attachment; filename=\"{$downloadName}.{$extension}\"";
+            }
 
             return response()->stream(function () use ($stream) {
                 while (! $stream->eof()) {
                     echo $stream->read(65536);
                 }
-            }, 200, ['Content-Type' => $result->getHeaderLine('Content-Type'), 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'public, max-age=3600']);
+            }, 200, $headers);
         }
         $disk = Storage::disk('local');
         abort_unless($disk->exists($path), 404);
+
+        if ($download) {
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            if (! in_array($extension, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $extension = 'jpg';
+            }
+
+            return $disk->download($path, "{$downloadName}.{$extension}", [
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'public, max-age=3600',
+            ]);
+        }
 
         return $disk->response($path, null, ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'public, max-age=3600']);
     }

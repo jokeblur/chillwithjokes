@@ -77,7 +77,11 @@ export function TripNavigation({
             )}
             {hasTrip && (
                 <Link
-                    href={auth.user?.role === 'peserta' ? '/packing-pribadi' : '/packing'}
+                    href={
+                        auth.user?.role === 'peserta'
+                            ? '/packing-pribadi'
+                            : '/packing'
+                    }
                     className={current === 'packing' ? 'trip-nav-active' : ''}
                     aria-current={current === 'packing' ? 'page' : undefined}
                 >

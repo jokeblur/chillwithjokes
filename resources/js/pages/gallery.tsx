@@ -2,6 +2,7 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     ChevronLeft,
     ChevronRight,
+    Download,
     Heart,
     Images,
     LogOut,
@@ -76,10 +77,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
     });
 }
 
-function encodeWebp(
-    canvas: HTMLCanvasElement,
-    quality: number,
-): Promise<Blob> {
+function encodeWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
     return new Promise((resolve, reject) => {
         canvas.toBlob(
             (blob) => {
@@ -303,8 +301,8 @@ function UploadForm({
             </p>
             <form className="packing-form" onSubmit={submit}>
                 <label htmlFor="gallery-photo">
-                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto).
-                    Foto besar dikompres otomatis tanpa mengubah resolusi.
+                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto). Foto
+                    besar dikompres otomatis tanpa mengubah resolusi.
                 </label>
                 <input
                     id="gallery-photo"
@@ -319,9 +317,7 @@ function UploadForm({
                         event.target.value = '';
                     }}
                 />
-                {compressionStatus && (
-                    <p role="status">{compressionStatus}</p>
-                )}
+                {compressionStatus && <p role="status">{compressionStatus}</p>}
                 {previews.length > 0 && (
                     <div className="gallery-preview-list">
                         {previews.map((url, index) => (
@@ -625,6 +621,15 @@ function PostCard({
                     >
                         <MessageCircle size={25} />
                     </button>
+                    <a
+                        className="gallery-icon"
+                        href={`${post.images[slide]}?download=1`}
+                        download
+                        aria-label={`Unduh foto ${slide + 1}`}
+                        title="Unduh foto"
+                    >
+                        <Download size={23} />
+                    </a>
                     {post.images.length > 1 && (
                         <div
                             className="gallery-dots"

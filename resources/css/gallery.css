@@ -220,6 +220,7 @@
     background: transparent;
     color: #343931;
     cursor: pointer;
+    text-decoration: none;
 }
 .gallery-icon:disabled {
     opacity: 0.5;
