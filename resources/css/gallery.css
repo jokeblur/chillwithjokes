@@ -80,9 +80,103 @@
     border-color: #476049;
     color: white;
 }
-.gallery-feed {
+.gallery-grid {
     display: grid;
-    gap: 1.4rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+}
+.gallery-grid-tile {
+    position: relative;
+    display: block;
+    min-width: 0;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: #eae5da;
+    cursor: pointer;
+}
+.gallery-grid-tile img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 180ms ease;
+}
+.gallery-grid-tile:hover img,
+.gallery-grid-tile:focus-visible img {
+    transform: scale(1.04);
+}
+.gallery-grid-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: white;
+    background: #1d272255;
+    font-size: 0.9rem;
+    font-weight: 700;
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+.gallery-grid-tile:hover .gallery-grid-overlay,
+.gallery-grid-tile:focus-visible .gallery-grid-overlay {
+    opacity: 1;
+}
+.gallery-grid-count {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0.3rem 0.45rem;
+    border-radius: 999px;
+    color: white;
+    background: #1d2722a8;
+    font-size: 0.75rem;
+    font-weight: 700;
+    pointer-events: none;
+}
+.gallery-lightbox {
+    width: min(700px, calc(100vw - 2rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+}
+.gallery-lightbox::backdrop {
+    background: #17231dcc;
+    backdrop-filter: blur(3px);
+}
+.gallery-dialog {
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem;
+    border: 1px solid #e6ddd0;
+    border-radius: 17px;
+    background: #fffefa;
+}
+.gallery-modal-close {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    margin: 0 0 0.5rem auto;
+    border: 1px solid #e6ddd0;
+    border-radius: 50%;
+    background: white;
+    color: #343931;
+    cursor: pointer;
+}
+.gallery-modal-close:focus-visible,
+.gallery-grid-tile:focus-visible {
+    outline: 3px solid #63866b;
+    outline-offset: 2px;
 }
 .gallery-post {
     padding: 0;
@@ -295,4 +389,11 @@
 .gallery-pagination a {
     color: #285d46;
     font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gallery-grid-tile img,
+    .gallery-grid-overlay {
+        transition: none;
+    }
 }

@@ -740,6 +740,23 @@ export default function Gallery({
     const { auth, errors } = usePage().props;
     const [message, setMessage] = useState('');
     const [showForm, setShowForm] = useState(false);
+    const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+    const [detailOpen, setDetailOpen] = useState(false);
+    const detailDialog = useRef<HTMLDialogElement>(null);
+    const detailCloseButton = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        const dialog = detailDialog.current;
+        if (!dialog) return;
+
+        if (detailOpen) {
+            if (!dialog.open) dialog.showModal();
+            detailCloseButton.current?.focus();
+        } else if (dialog.open) {
+            dialog.close();
+        }
+    }, [detailOpen]);
+
     function remove(post: Post) {
         if (
             !window.confirm(
@@ -750,7 +767,13 @@ export default function Gallery({
         setMessage('');
         router.delete(`/admin/galeri/${post.id}`, {
             preserveScroll: true,
-            onSuccess: () => setMessage('Postingan berhasil dihapus.'),
+            onSuccess: () => {
+                setMessage('Postingan berhasil dihapus.');
+                if (selectedPost?.id === post.id) {
+                    detailDialog.current?.close();
+                    setSelectedPost(null);
+                }
+            },
             onError: (errors) =>
                 setMessage(
                     Object.values(errors).join(' ') ||
@@ -939,16 +962,71 @@ export default function Gallery({
                             </p>
                         </section>
                     ) : (
-                        <div className="gallery-feed">
+                        <div className="gallery-grid">
                             {photos.data.map((post) => (
-                                <PostCard
-                                    post={post}
+                                <button
+                                    type="button"
+                                    className="gallery-grid-tile"
                                     key={post.id}
+                                    aria-label={`Buka postingan Hari ${post.day} oleh ${post.uploader}${post.caption ? `: ${post.caption}` : ''}`}
+                                    onClick={() => {
+                                        setSelectedPost(post);
+                                        setDetailOpen(true);
+                                    }}
+                                >
+                                    <img
+                                        src={post.images[0]}
+                                        alt={`${post.caption || `Dokumentasi hari ${post.day}`} — foto 1`}
+                                        loading="lazy"
+                                    />
+                                    <span className="gallery-grid-overlay">
+                                        Buka postingan
+                                    </span>
+                                    {post.images.length > 1 && (
+                                        <span
+                                            className="gallery-grid-count"
+                                            aria-label={`${post.images.length} foto dalam postingan`}
+                                        >
+                                            <Images size={15} />
+                                            {post.images.length}
+                                        </span>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {selectedPost && (
+                        <dialog
+                            ref={detailDialog}
+                            className="gallery-lightbox"
+                            aria-label="Detail postingan galeri"
+                            onClose={() => setDetailOpen(false)}
+                            onClick={(event) => {
+                                if (event.target === event.currentTarget) {
+                                    detailDialog.current?.close();
+                                }
+                            }}
+                        >
+                            <div className="gallery-dialog">
+                                <button
+                                    ref={detailCloseButton}
+                                    type="button"
+                                    className="gallery-modal-close"
+                                    aria-label="Tutup detail postingan"
+                                    onClick={() =>
+                                        detailDialog.current?.close()
+                                    }
+                                >
+                                    <X size={20} />
+                                </button>
+                                <PostCard
+                                    post={selectedPost}
+                                    key={selectedPost.id}
                                     isAdmin={isAdmin}
                                     onDelete={remove}
                                 />
-                            ))}
-                        </div>
+                            </div>
+                        </dialog>
                     )}
                     {photos.last_page > 1 && (
                         <nav
