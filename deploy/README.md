@@ -1,15 +1,16 @@
 # Panduan VPS Nginx
 
 Contoh ini untuk Ubuntu/Debian, satu VPS dengan Nginx dan PHP-FPM langsung
-melayani HTTPS, MySQL/MariaDB di server yang sama, serta satu aplikasi di
-`/var/www/family-gathering`. Sesuaikan domain, path, versi PHP, dan pengguna
-server. Contoh belum diuji pada VPS ini; uji di lingkungan staging terlebih
-dahulu. Jangan jalankan perintah produksi di komputer lokal.
+melayani HTTPS, MySQL/MariaDB di server yang sama, serta aplikasi
+`chillwithjokes.my.id` di `/var/www/chillwithjokes`. Konfigurasi Nginx di
+repo disesuaikan untuk Ubuntu 24.04 dan PHP 8.4-FPM. Belum ada koneksi langsung
+ke VPS, jadi jalankan langkah-langkahnya secara berurutan dan periksa hasilnya.
 
 ## 1. Persiapan
 
-- Siapkan domain `trip.example.com` sebagai contoh; arahkan DNS ke VPS dan
-  izinkan port 80 dan 443. Jangan buka port Reverb 8080 ke internet.
+- DNS A untuk `chillwithjokes.my.id` saat terakhir diperiksa mengarah ke
+  `202.10.34.24`. Pastikan IP itu benar-benar VPS milikmu dan port 80/443
+  diizinkan. Jangan buka port Reverb 8080 ke internet.
 - Siapkan Nginx, PHP-FPM dan PHP CLI **8.3 atau lebih baru** dengan ekstensi
   yang diminta Composer, termasuk `pdo_mysql`, `mbstring`, `xml`, `curl`,
   `zip`, `bcmath`, `fileinfo`, dan `openssl`; juga MySQL/MariaDB, Composer,
@@ -43,7 +44,7 @@ Atur sedikitnya:
 APP_NAME="Family Gathering"
 APP_ENV=production
 APP_DEBUG=false
-APP_URL=https://trip.example.com
+APP_URL=https://chillwithjokes.my.id
 LOG_LEVEL=warning
 
 DB_CONNECTION=mysql
@@ -68,7 +69,7 @@ terbaca. Jangan bagikan `.env` atau kunci.
 Login berkelanjutan menggunakan cookie remember Laravel, bukan jaminan login
 selamanya. Atur SMTP sungguhan sebelum menggunakan reset password; nilai
 `MAIL_MAILER=log` tidak mengirim email. Untuk Drive, daftarkan URI tepat
-`https://trip.example.com/admin/google-drive/callback` di Google Cloud dan
+`https://chillwithjokes.my.id/admin/google-drive/callback` di Google Cloud dan
 lengkapi variabel Drive di `.env`, lalu hubungkan dari panel admin.
 
 ## 3. Instalasi dan build
@@ -77,7 +78,7 @@ Jalankan sebagai user deploy di direktori aplikasi, dengan versi PHP CLI yang
 sama dengan PHP-FPM:
 
 ```bash
-cd /var/www/family-gathering
+cd /var/www/chillwithjokes
 composer install --no-dev --optimize-autoloader --no-interaction
 npm ci --include=dev
 ```
@@ -123,11 +124,10 @@ memory dan timeout yang cukup untuk memproses unggahan; uji batas pada staging.
 
 ## 4. HTTPS dan Nginx
 
-Ganti setiap `trip.example.com`, direktori, dan socket PHP-FPM di
-[nginx.conf.example](nginx.conf.example). Contoh memakai sintaks `http2 on`
-untuk Nginx 1.25.1+; pada versi lama yang mendukung HTTP/2 gunakan
-`listen 443 ssl http2;` dan hapus `http2 on;`. Pastikan domain tidak bentrok
-dengan server block lain.
+Contoh [nginx.conf.example](nginx.conf.example) menggunakan domain ini,
+direktori `/var/www/chillwithjokes`, socket `/run/php/php8.4-fpm.sock`, dan
+sintaks HTTP/2 yang kompatibel dengan Nginx Ubuntu 24.04. Pastikan domain
+tidak bentrok dengan server block lain.
 
 Untuk memperoleh sertifikat pertama dengan webroot, buat direktori
 `/var/www/letsencrypt` yang dapat dibaca Nginx, misalnya dengan
@@ -137,7 +137,7 @@ block HTTP khusus domain yang memuat lokasi challenge berikut:
 ```nginx
 server {
     listen 80;
-    server_name trip.example.com;
+    server_name chillwithjokes.my.id;
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/letsencrypt;
     }
@@ -148,7 +148,7 @@ server {
 Periksa `sudo nginx -t`, reload Nginx, lalu jalankan:
 
 ```bash
-sudo certbot certonly --webroot -w /var/www/letsencrypt -d trip.example.com
+sudo certbot certonly --webroot -w /var/www/letsencrypt -d chillwithjokes.my.id
 ```
 
 Setelah sertifikat tersedia, ganti server block sementara dengan contoh Nginx
@@ -184,7 +184,7 @@ REVERB_SERVER_PORT=8080
 REVERB_HOST=127.0.0.1
 REVERB_PORT=8080
 REVERB_SCHEME=http
-REVERB_CLIENT_HOST=trip.example.com
+REVERB_CLIENT_HOST=chillwithjokes.my.id
 REVERB_CLIENT_PORT=443
 REVERB_CLIENT_SCHEME=https
 ```
@@ -209,7 +209,7 @@ Tambahkan satu baris cron berikut **untuk user aplikasi** (`crontab -e`);
 jangan mengganti crontab yang sudah ada:
 
 ```cron
-* * * * * cd /var/www/family-gathering && /usr/bin/php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /var/www/chillwithjokes && /usr/bin/php artisan schedule:run >> /dev/null 2>&1
 ```
 
 Scheduler dibutuhkan untuk checklist otomatis dan penerbitan penghargaan.
@@ -220,7 +220,7 @@ log service jika gagal.
 
 ## 6. Pemeriksaan setelah pemasangan
 
-- Buka `https://trip.example.com/up`, halaman awal, login, dan dashboard.
+- Buka `https://chillwithjokes.my.id/up`, halaman awal, login, dan dashboard.
   Pastikan HTTP diarahkan ke HTTPS, `APP_DEBUG=false`, dan `.env` tidak dapat
   diakses melalui web. Jangan menampilkan nilai rahasia saat memeriksa.
 - Uji akun admin dan persetujuan peserta, CRUD, checklist dari dua sesi, dan

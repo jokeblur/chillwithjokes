@@ -99,7 +99,7 @@
     <body class="font-sans antialiased" data-approved-participant="{{ auth()->user()?->role === 'peserta' && auth()->user()?->is_approved ? '1' : '0' }}">
         <div id="app-splash" role="status" aria-live="polite">
             <img src="/splash-family.png" width="768" height="1086" alt="Family Gathering Klinik PEC dan Optik Melati">
-            <p id="app-splash-message">Menyiapkan perjalanan...</p>
+            <p id="app-splash-message">Ready Go to Sumbar</p>
             <button type="button" id="app-splash-retry" hidden>Muat ulang</button>
         </div>
         <noscript>
