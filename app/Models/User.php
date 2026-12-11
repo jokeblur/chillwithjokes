@@ -55,6 +55,12 @@ class User extends Authenticatable implements PasskeyUser
         return $this->hasMany(Participant::class);
     }
 
+    /** @return HasMany<TripQuizAttempt, $this> */
+    public function tripQuizAttempts(): HasMany
+    {
+        return $this->hasMany(TripQuizAttempt::class);
+    }
+
     /** @return HasMany<ActivityChecklist, $this> */
     public function changedActivityChecklists(): HasMany
     {

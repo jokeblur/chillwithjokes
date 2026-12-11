@@ -47,6 +47,12 @@ export default function Login({ status, canResetPassword, tripDates }: Props) {
                     {...store.form()}
                     resetOnSuccess={['password']}
                     className="account-form"
+                    onSuccess={() =>
+                        window.sessionStorage.setItem(
+                            'trip-music-autoplay',
+                            '1',
+                        )
+                    }
                 >
                     {({ processing, errors }) => (
                         <>

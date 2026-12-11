@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CurrentActivityPopup } from '@/components/current-activity-popup';
+import { DailyQuizPopup } from '@/components/daily-quiz-popup';
+import { TripMusicPlayer } from '@/components/trip-music-player';
 import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
@@ -17,6 +19,16 @@ function AppReady() {
     }, []);
 
     return null;
+}
+
+function TripMusicLayout({ children }: { children: React.ReactNode }) {
+    return (
+        <>
+            {children}
+            <TripMusicPlayer />
+            <DailyQuizPopup />
+        </>
+    );
 }
 
 void createInertiaApp({
@@ -36,13 +48,13 @@ void createInertiaApp({
                 name === 'auth/login' ||
                 name === 'auth/register' ||
                 name === 'settings/profile':
-                return null;
+                return TripMusicLayout;
             case name.startsWith('auth/'):
-                return AuthLayout;
+                return [TripMusicLayout, AuthLayout];
             case name.startsWith('settings/'):
-                return [AppLayout, SettingsLayout];
+                return [TripMusicLayout, AppLayout, SettingsLayout];
             default:
-                return AppLayout;
+                return [TripMusicLayout, AppLayout];
         }
     },
     strictMode: true,

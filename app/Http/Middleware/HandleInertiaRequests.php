@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\TripMusicAccess;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -41,6 +42,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+            'canHearTripMusic' => app(TripMusicAccess::class)->canListen($request),
             'realtime' => [
                 'enabled' => config('broadcasting.default') === 'reverb',
                 'key' => config('broadcasting.connections.reverb.key'),

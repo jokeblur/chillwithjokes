@@ -30,10 +30,6 @@ class PeekController extends Controller
                 'durationDays' => $data['durationDays'],
                 'countdownDays' => $data['countdownDays'],
                 'period' => $data['period'],
-                'participantsCount' => $data['participantsCount'],
-                'activitiesCount' => $data['activitiesCount'],
-                'completedCount' => $data['completedCount'],
-                'remainingCount' => $data['remainingCount'],
                 'route' => $data['route'],
                 'pics' => $data['pics']->map(fn (array $pic) => [
                     'id' => $pic['id'],

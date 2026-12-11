@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { Clock3, MapPin } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -18,6 +18,12 @@ type CurrentActivity = {
     endTime: string | null;
     location: string | null;
 };
+
+const popupStateEvent = 'trip-current-activity-popup-state';
+
+function notifyPopupState(open: boolean) {
+    window.dispatchEvent(new CustomEvent(popupStateEvent, { detail: open }));
+}
 
 function isParticipant(auth: unknown): boolean {
     if (typeof auth !== 'object' || auth === null || !('user' in auth))
@@ -37,12 +43,21 @@ export function CurrentActivityPopup() {
     const [activities, setActivities] = useState<CurrentActivity[]>([]);
     const [open, setOpen] = useState(false);
 
+    const updateOpen = useCallback((nextOpen: boolean) => {
+        setOpen(nextOpen);
+        notifyPopupState(nextOpen);
+    }, []);
+
     useEffect(() => {
         let eligible = document.body.dataset.approvedParticipant === '1';
         let request: AbortController | null = null;
 
         async function refresh() {
-            if (!eligible || document.visibilityState !== 'visible') return;
+            if (!eligible) {
+                notifyPopupState(false);
+                return;
+            }
+            if (document.visibilityState !== 'visible') return;
             request?.abort();
             const controller = new AbortController();
             request = controller;
@@ -58,9 +73,10 @@ export function CurrentActivityPopup() {
                     throw new Error('Data kegiatan tidak valid.');
                 if (controller.signal.aborted) return;
                 setActivities(result);
-                setOpen(result.length > 0);
+                updateOpen(result.length > 0);
             } catch (error) {
                 if (controller.signal.aborted) return;
+                updateOpen(false);
                 console.error('Kegiatan saat ini gagal diperbarui:', error);
                 toast.error(
                     'Kegiatan saat ini belum dapat diperbarui. Periksa koneksi atau masuk kembali.',
@@ -73,7 +89,7 @@ export function CurrentActivityPopup() {
                 void refresh();
             } else {
                 request?.abort();
-                setOpen(false);
+                updateOpen(false);
             }
         }
 
@@ -85,7 +101,7 @@ export function CurrentActivityPopup() {
             const nextEligible = isParticipant(event.detail.page.props.auth);
             if (!nextEligible) {
                 request?.abort();
-                setOpen(false);
+                updateOpen(false);
             } else if (!eligible) {
                 eligible = true;
                 void refresh();
@@ -105,10 +121,10 @@ export function CurrentActivityPopup() {
             );
             window.removeEventListener('pageshow', onPageShow);
         };
-    }, []);
+    }, [updateOpen]);
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={updateOpen}>
             <DialogContent className="current-activity-modal">
                 <p className="trip-overline">SAAT INI · WIB</p>
                 <DialogTitle className="current-activity-title">
@@ -144,7 +160,7 @@ export function CurrentActivityPopup() {
                         className="peek-primary"
                         type="button"
                         onClick={() => {
-                            setOpen(false);
+                            updateOpen(false);
                             router.visit('/rundown');
                         }}
                     >

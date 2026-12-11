@@ -24,7 +24,7 @@ class PublicTripTest extends TestCase
         $this->seed(TripSeeder::class);
     }
 
-    public function test_public_page_shows_trip_summary_without_personal_phone_numbers(): void
+    public function test_public_page_hides_trip_statistics_and_personal_phone_numbers(): void
     {
         $trip = Trip::firstOrFail();
         $participant = $trip->participants()->create(['name' => 'Ayu', 'phone' => '08123456789']);
@@ -34,10 +34,10 @@ class PublicTripTest extends TestCase
         $this->get(route('home'))->assertOk()->assertDontSee('08123456789')->assertInertia(fn (Assert $page) => $page
             ->component('welcome')
             ->where('trip.countdownDays', 2)
-            ->where('trip.participantsCount', 1)
-            ->where('trip.activitiesCount', 51)
-            ->where('trip.completedCount', 1)
-            ->where('trip.remainingCount', 50)
+            ->missing('trip.participantsCount')
+            ->missing('trip.activitiesCount')
+            ->missing('trip.completedCount')
+            ->missing('trip.remainingCount')
             ->where('trip.pics.0.name', 'Ayu')
             ->missing('trip.pics.0.phone')
             ->etc());
@@ -105,6 +105,35 @@ class PublicTripTest extends TestCase
 
         $this->post(route('peek.enter'), ['answer' => 'jawaban', 'challenge' => $challenge])->assertTooManyRequests();
         $this->get(route('dashboard'))->assertRedirect(route('home'));
+    }
+
+    public function test_trip_music_is_available_only_to_approved_users_or_guests_who_answered_correctly(): void
+    {
+        $music = route('trip.music');
+        $this->get($music)->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['is_approved' => false]))
+            ->get($music)->assertForbidden();
+        $this->actingAs(User::factory()->create())
+            ->get($music)->assertOk()->assertHeader('content-type', 'audio/mpeg');
+
+        auth()->logout();
+        $this->addPeekQuestion(Trip::firstOrFail());
+        $challenge = $this->peekChallenge();
+        $this->post(route('peek.enter'), ['answer' => 'salah', 'challenge' => $challenge])
+            ->assertSessionHasErrors('answer');
+        $this->get($music)->assertForbidden();
+
+        $this->post(route('peek.enter'), ['answer' => 'jawaban', 'challenge' => $challenge])
+            ->assertRedirect(route('dashboard'));
+        $this->get($music)->assertOk()->assertHeader('content-type', 'audio/mpeg');
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('canHearTripMusic', true)
+            ->has('trip.participantsCount')
+            ->has('trip.activitiesCount')
+            ->has('trip.completedCount')
+            ->has('trip.remainingCount')
+            ->etc());
     }
 
     public function test_celebration_is_shown_once_after_a_correct_answer(): void

@@ -15,6 +15,7 @@ import {
     Mountain,
     Route,
     TentTree,
+    Trophy,
     UsersRound,
     X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
     tripBrand,
 } from '@/components/trip-navigation';
 import { useTripLive } from '@/hooks/use-trip-live';
+import '../../css/trip-quiz.css';
 import '../../css/trip-dashboard.css';
 import '../../css/public-trip.css';
 
@@ -76,6 +78,118 @@ function formatDate(date: string, options: Intl.DateTimeFormatOptions): string {
 }
 
 type PeekQuestion = { id: number; question: string };
+type QuizQuestion = { id: number; question: string; is_active: boolean };
+type LeaderboardEntry = { rank: number; name: string; score: number };
+
+function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (entry) =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                'rank' in entry &&
+                typeof entry.rank === 'number' &&
+                'name' in entry &&
+                typeof entry.name === 'string' &&
+                'score' in entry &&
+                typeof entry.score === 'number',
+        )
+    );
+}
+
+function QuizLeaderboard({
+    initialLeaderboard,
+}: {
+    initialLeaderboard: LeaderboardEntry[];
+}) {
+    const [leaderboard, setLeaderboard] = useState(initialLeaderboard);
+    const [refreshError, setRefreshError] = useState('');
+
+    useEffect(() => {
+        let controller: AbortController | null = null;
+
+        async function refresh() {
+            controller?.abort();
+            const request = new AbortController();
+            controller = request;
+            try {
+                const response = await fetch('/leaderboard/kuis', {
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store',
+                    signal: request.signal,
+                });
+                if (!response.ok) {
+                    throw new Error('Peringkat belum dapat diperbarui.');
+                }
+                const result: unknown = await response.json();
+                if (!isLeaderboard(result)) {
+                    throw new Error('Data leaderboard tidak valid.');
+                }
+                if (request.signal.aborted) return;
+                setLeaderboard(result);
+                setRefreshError('');
+            } catch (error) {
+                if (request.signal.aborted) return;
+                console.error('Pembaruan leaderboard gagal:', error);
+                setRefreshError(
+                    'Peringkat gagal diperbarui. Periksa koneksi internet.',
+                );
+            }
+        }
+
+        const timer = window.setInterval(() => void refresh(), 10_000);
+        return () => {
+            controller?.abort();
+            window.clearInterval(timer);
+        };
+    }, []);
+
+    return (
+        <section
+            className="trip-card quiz-leaderboard dashboard-quiz-leaderboard"
+            id="quiz-leaderboard"
+            aria-labelledby="quiz-leaderboard-heading"
+        >
+            <div className="trip-section-heading">
+                <div>
+                    <p className="trip-overline">TOTAL POIN KUIS</p>
+                    <h2 id="quiz-leaderboard-heading">Leaderboard</h2>
+                </div>
+                <span className="trip-round-icon">
+                    <Trophy size={19} />
+                </span>
+            </div>
+            {leaderboard.length ? (
+                <ol className="quiz-ranking">
+                    {leaderboard.map((player) => (
+                        <li key={`${player.rank}-${player.name}`}>
+                            <span className="quiz-rank">
+                                {player.rank <= 3
+                                    ? ['🥇', '🥈', '🥉'][player.rank - 1]
+                                    : `#${player.rank}`}
+                            </span>
+                            <span className="quiz-player-name">
+                                {player.name}
+                            </span>
+                            <strong>{player.score} poin</strong>
+                        </li>
+                    ))}
+                </ol>
+            ) : (
+                <p className="quiz-empty">
+                    Belum ada skor. Jadilah yang pertama ikut kuis!
+                </p>
+            )}
+            <p className="quiz-note">Peringkat diperbarui otomatis.</p>
+            {refreshError && (
+                <p className="quiz-feedback" role="status">
+                    {refreshError}
+                </p>
+            )}
+        </section>
+    );
+}
 
 function shortDate(date: string): string {
     const [year, month, day] = date.split('-');
@@ -547,6 +661,217 @@ function PeekSettings({ questions }: { questions: PeekQuestion[] }) {
     );
 }
 
+function QuizSettings({ questions }: { questions: QuizQuestion[] }) {
+    const [open, setOpen] = useState(false);
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [message, setMessage] = useState('');
+    const form = useForm({
+        question: '',
+        answer: '',
+        is_active: true,
+    });
+
+    function resetForm() {
+        setEditingId(null);
+        form.reset();
+        form.clearErrors();
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setMessage('');
+        const options = {
+            preserveScroll: true,
+            onSuccess: () => {
+                resetForm();
+                setMessage('Pertanyaan kuis berhasil disimpan.');
+            },
+            onError: (errors: Record<string, string>) =>
+                setMessage(
+                    Object.values(errors)[0] ?? 'Pertanyaan gagal disimpan.',
+                ),
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Pertanyaan belum disimpan.');
+                return false;
+            },
+        };
+        if (editingId === null) {
+            form.post('/admin/kuis/pertanyaan', options);
+        } else {
+            form.put(`/admin/kuis/pertanyaan/${editingId}`, options);
+        }
+    }
+
+    function toggleActive(question: QuizQuestion) {
+        router.put(
+            `/admin/kuis/pertanyaan/${question.id}`,
+            {
+                question: question.question,
+                is_active: !question.is_active,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () =>
+                    setMessage(
+                        question.is_active
+                            ? 'Pertanyaan dinonaktifkan.'
+                            : 'Pertanyaan diaktifkan.',
+                    ),
+                onError: () =>
+                    setMessage('Status pertanyaan gagal diperbarui.'),
+                onNetworkError: () => {
+                    setMessage('Koneksi terputus. Status belum diperbarui.');
+                    return false;
+                },
+            },
+        );
+    }
+
+    return (
+        <section className="trip-card peek-settings">
+            <div className="trip-section-heading">
+                <div>
+                    <p className="trip-overline">PERMAINAN HARIAN</p>
+                    <h2>Pertanyaan kuis</h2>
+                </div>
+                <button
+                    type="button"
+                    className="peek-secondary"
+                    onClick={() => setOpen(!open)}
+                    aria-expanded={open}
+                    aria-controls="quiz-settings-panel"
+                >
+                    {open ? 'Tutup' : 'Atur'}
+                </button>
+            </div>
+            {open && (
+                <div id="quiz-settings-panel">
+                    <p className="peek-message">
+                        Satu pertanyaan aktif dipilih untuk semua pemain setiap
+                        hari. Setiap akun mendapat satu kesempatan, jawaban
+                        benar bernilai 10 poin.
+                    </p>
+                    {questions.length === 0 ? (
+                        <p className="peek-message">
+                            Belum ada pertanyaan kuis. Tambahkan pertanyaan
+                            untuk memulai.
+                        </p>
+                    ) : (
+                        <ul className="peek-question-list">
+                            {questions.map((question) => (
+                                <li
+                                    key={question.id}
+                                    className="peek-question-row"
+                                >
+                                    <span>
+                                        {question.question}
+                                        <small>
+                                            {question.is_active
+                                                ? 'Aktif'
+                                                : 'Nonaktif'}
+                                        </small>
+                                    </span>
+                                    <div>
+                                        <button
+                                            type="button"
+                                            className="peek-secondary"
+                                            onClick={() => {
+                                                setEditingId(question.id);
+                                                form.setData({
+                                                    question: question.question,
+                                                    answer: '',
+                                                    is_active:
+                                                        question.is_active,
+                                                });
+                                                form.clearErrors();
+                                                setMessage('');
+                                            }}
+                                        >
+                                            Ubah
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="peek-secondary"
+                                            onClick={() =>
+                                                toggleActive(question)
+                                            }
+                                        >
+                                            {question.is_active
+                                                ? 'Nonaktifkan'
+                                                : 'Aktifkan'}
+                                        </button>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <form className="peek-form" onSubmit={submit}>
+                        <strong>
+                            {editingId === null
+                                ? 'Tambah pertanyaan'
+                                : 'Ubah pertanyaan'}
+                        </strong>
+                        <label htmlFor="quiz-question">Pertanyaan</label>
+                        <input
+                            id="quiz-question"
+                            value={form.data.question}
+                            onChange={(event) =>
+                                form.setData('question', event.target.value)
+                            }
+                            maxLength={255}
+                            required
+                        />
+                        {form.errors.question && (
+                            <p role="alert">{form.errors.question}</p>
+                        )}
+                        <label htmlFor="quiz-answer">Jawaban benar</label>
+                        <input
+                            id="quiz-answer"
+                            type="password"
+                            value={form.data.answer}
+                            onChange={(event) =>
+                                form.setData('answer', event.target.value)
+                            }
+                            maxLength={200}
+                            required={editingId === null}
+                            autoComplete="new-password"
+                        />
+                        {form.errors.answer && (
+                            <p role="alert">{form.errors.answer}</p>
+                        )}
+                        <small>
+                            Jawaban disimpan dengan hash dan tidak pernah
+                            dikirim ke pemain.
+                        </small>
+                        <button
+                            className="peek-primary"
+                            disabled={form.processing}
+                        >
+                            {editingId === null
+                                ? 'Tambah pertanyaan'
+                                : 'Simpan perubahan'}
+                        </button>
+                        {editingId !== null && (
+                            <button
+                                type="button"
+                                className="peek-secondary"
+                                onClick={resetForm}
+                            >
+                                Batal mengubah
+                            </button>
+                        )}
+                    </form>
+                </div>
+            )}
+            {message && (
+                <p className="peek-message" role="status">
+                    {message}
+                </p>
+            )}
+        </section>
+    );
+}
+
 function PeekCelebration({ onClose }: { onClose: () => void }) {
     useEffect(() => {
         const timer = window.setTimeout(onClose, 5000);
@@ -589,10 +914,14 @@ function PeekCelebration({ onClose }: { onClose: () => void }) {
 export default function Dashboard({
     trip,
     peekQuestions,
+    quizQuestions,
+    quizLeaderboard,
     peekCelebration,
 }: {
     trip: Trip | null;
     peekQuestions: PeekQuestion[];
+    quizQuestions: QuizQuestion[];
+    quizLeaderboard: LeaderboardEntry[];
     peekCelebration: boolean;
 }) {
     const { auth } = usePage().props;
@@ -867,11 +1196,15 @@ export default function Dashboard({
                                 <TripNameSettings trip={trip} />
                                 <TripDateSettings trip={trip} />
                                 <PeekSettings questions={peekQuestions} />
+                                <QuizSettings questions={quizQuestions} />
                             </>
                         )}
 
                         <div className="trip-grid">
                             <div className="trip-grid-main">
+                                <QuizLeaderboard
+                                    initialLeaderboard={quizLeaderboard}
+                                />
                                 <section
                                     className="trip-card trip-progress-card"
                                     aria-labelledby="progress-heading"

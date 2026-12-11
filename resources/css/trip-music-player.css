@@ -1,0 +1,65 @@
+.trip-music-player {
+    position: fixed;
+    right: 1.25rem;
+    top: 50%;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    transform: translateY(-50%);
+    max-width: calc(100vw - 8.5rem);
+}
+
+.trip-music-toggle {
+    display: inline-flex;
+    width: 3rem;
+    height: 3rem;
+    flex: 0 0 3rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 28%);
+    border-radius: 999px;
+    background: rgb(13 67 44 / 92%);
+    color: #fffefa;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgb(13 67 44 / 28%);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.trip-music-toggle:hover {
+    background: rgb(40 93 70 / 96%);
+}
+
+.trip-music-toggle:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.trip-music-status {
+    max-width: 12rem;
+    border-radius: 0.55rem;
+    background: rgb(13 67 44 / 92%);
+    color: #fffefa;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.72rem;
+    box-shadow: 0 8px 24px rgb(13 67 44 / 20%);
+}
+
+@media (max-width: 480px) {
+    .trip-music-player {
+        right: 0.75rem;
+        max-width: calc(100vw - 5.5rem);
+    }
+
+    .trip-music-toggle {
+        width: 2.75rem;
+        height: 2.75rem;
+        flex-basis: 2.75rem;
+    }
+
+    .trip-music-status {
+        max-width: 9rem;
+    }
+}

@@ -2,10 +2,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
-    Check,
     ChevronLeft,
     ChevronRight,
-    Clock3,
     Compass,
     MapPin,
     UsersRound,
@@ -34,10 +32,6 @@ type PublicTrip = {
     durationDays: number;
     countdownDays: number | null;
     period: 'upcoming' | 'ongoing' | 'finished';
-    participantsCount: number;
-    activitiesCount: number;
-    completedCount: number;
-    remainingCount: number;
     route: string | null;
     pics: { id: number; name: string; responsibility: string }[];
 };
@@ -135,6 +129,15 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
         setError('');
         form.post('/intip', {
             preserveScroll: true,
+            onSuccess: () => {
+                window.sessionStorage.setItem(
+                    'trip-music-autoplay',
+                    '1',
+                );
+                window.dispatchEvent(
+                    new Event('trip-music-autoplay-requested'),
+                );
+            },
             onHttpException: (response) => {
                 if (response.status === 429) {
                     setError(
@@ -325,51 +328,6 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                                           ? 'Selamat menikmati perjalanan!'
                                           : 'Sampai jumpa di perjalanan berikutnya.'}
                                 </span>
-                            </div>
-                        </div>
-                    </section>
-                    <section
-                        className="trip-stats"
-                        aria-label="Ringkasan perjalanan"
-                    >
-                        <div className="trip-stat">
-                            <span className="trip-stat-icon sage">
-                                <UsersRound size={19} />
-                            </span>
-                            <div>
-                                <span>Peserta</span>
-                                <strong>{trip.participantsCount}</strong>
-                                <small>orang ikut serta</small>
-                            </div>
-                        </div>
-                        <div className="trip-stat">
-                            <span className="trip-stat-icon sand">
-                                <CalendarDays size={19} />
-                            </span>
-                            <div>
-                                <span>Total kegiatan</span>
-                                <strong>{trip.activitiesCount}</strong>
-                                <small>rencana perjalanan</small>
-                            </div>
-                        </div>
-                        <div className="trip-stat">
-                            <span className="trip-stat-icon green">
-                                <Check size={19} />
-                            </span>
-                            <div>
-                                <span>Selesai</span>
-                                <strong>{trip.completedCount}</strong>
-                                <small>kegiatan selesai</small>
-                            </div>
-                        </div>
-                        <div className="trip-stat">
-                            <span className="trip-stat-icon orange">
-                                <Clock3 size={19} />
-                            </span>
-                            <div>
-                                <span>Belum selesai</span>
-                                <strong>{trip.remainingCount}</strong>
-                                <small>termasuk berlangsung</small>
                             </div>
                         </div>
                     </section>

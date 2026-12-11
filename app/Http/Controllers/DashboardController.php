@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Activity;
 use App\Models\Trip;
+use App\Services\TripQuiz;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request, TripQuiz $quiz): Response
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->first();
 
@@ -25,6 +26,10 @@ class DashboardController extends Controller
             'peekQuestions' => $request->user()?->can('manage-trip') && $trip
                 ? $trip->peekQuestions()->orderBy('id')->get(['id', 'question'])
                 : [],
+            'quizQuestions' => $request->user()?->can('manage-trip') && $trip
+                ? $trip->quizQuestions()->orderBy('id')->get(['id', 'question', 'is_active'])
+                : [],
+            'quizLeaderboard' => $trip ? $quiz->leaderboard($trip) : [],
         ]);
     }
 

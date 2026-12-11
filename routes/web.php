@@ -13,11 +13,15 @@ use App\Http\Controllers\TripAwardsController;
 use App\Http\Controllers\TripDatesController;
 use App\Http\Controllers\TripDetailsAdminController;
 use App\Http\Controllers\TripDetailsController;
+use App\Http\Controllers\TripMusicController;
 use App\Http\Controllers\TripNameController;
+use App\Http\Controllers\TripQuizController;
+use App\Http\Controllers\TripQuizQuestionController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [PeekController::class, 'home'])->name('home');
+Route::get('trip-music', TripMusicController::class)->name('trip.music');
 Route::get('galeri', [GalleryController::class, 'index'])->name('gallery.index');
 Route::get('galeri/{gallery}/foto', [GalleryController::class, 'file'])->name('gallery.file');
 Route::get('galeri/{gallery}/foto/{image}', [GalleryController::class, 'image'])->name('gallery.image');
@@ -31,11 +35,20 @@ Route::post('intip', [PeekController::class, 'enter'])->middleware('throttle:pee
 Route::get('intip/pertanyaan', [PeekController::class, 'question'])->middleware('throttle:peek-question')->name('peek.question');
 Route::middleware('trip.viewer')->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('leaderboard/kuis', [TripQuizController::class, 'leaderboard'])
+        ->name('quiz.leaderboard');
     Route::get('rundown', [RundownController::class, 'index'])->name('rundown.index');
     Route::get('packing', [PackingController::class, 'index'])->name('packing.index');
     Route::get('info-trip', TripDetailsController::class)->name('trip-info.index');
     Route::get('penghargaan', [TripAwardsController::class, 'index'])->name('awards.index');
     Route::get('penghargaan/sertifikat/{id}', [TripAwardsController::class, 'certificate'])->whereNumber('id')->name('awards.certificate');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::redirect('kuis', '/dashboard')->name('quiz.index');
+    Route::get('kuis/data', [TripQuizController::class, 'state'])->name('quiz.state');
+    Route::post('kuis/jawab', [TripQuizController::class, 'answer'])
+        ->middleware('throttle:10,1')->name('quiz.answer');
 });
 
 Route::redirect('email/verify', '/dashboard')->middleware('auth')->name('verification.notice');
@@ -72,6 +85,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::post('peek-questions', [PeekController::class, 'store'])->name('peek.store');
         Route::put('peek-questions/{question}', [PeekController::class, 'update'])->whereNumber('question')->name('peek.update');
         Route::delete('peek-questions/{question}', [PeekController::class, 'destroy'])->whereNumber('question')->name('peek.destroy');
+        Route::post('kuis/pertanyaan', [TripQuizQuestionController::class, 'store'])->name('quiz-questions.store');
+        Route::put('kuis/pertanyaan/{question}', [TripQuizQuestionController::class, 'update'])->whereNumber('question')->name('quiz-questions.update');
         Route::patch('checklist-access/{user}', ChecklistAccessController::class)->name('checklist-access.update');
         Route::patch('participant-approval/{user}', [ChecklistAccessController::class, 'approve'])->name('participant-approval.update');
         Route::post('packing', [PackingController::class, 'store'])->name('packing.store');

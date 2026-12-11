@@ -31,6 +31,7 @@ export default function PasskeyVerify({
             },
         }),
         onSuccess: (response) => {
+            window.sessionStorage.setItem('trip-music-autoplay', '1');
             router.visit(response.redirect ?? '/dashboard');
         },
     });

@@ -11,6 +11,7 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             auth: Auth;
+            canHearTripMusic: boolean;
             realtime: {
                 enabled: boolean;
                 key: string | null;
