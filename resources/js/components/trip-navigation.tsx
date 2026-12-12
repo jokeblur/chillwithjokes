@@ -10,7 +10,7 @@ import {
 import { dashboard, login } from '@/routes';
 import { edit as profile } from '@/routes/profile';
 
-export const tripBrand = 'Family Ghatering Klinik PEC dan Optik Melati';
+export const tripBrand = 'Family Gathering Klinik PEC dan Optik Melati';
 
 export function TripLogo() {
     return (
