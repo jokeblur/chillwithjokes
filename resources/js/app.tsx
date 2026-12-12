@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CurrentActivityPopup } from '@/components/current-activity-popup';
-import { DailyQuizPopup } from '@/components/daily-quiz-popup';
 import { TripMusicPlayer } from '@/components/trip-music-player';
 import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
@@ -26,7 +25,6 @@ function TripMusicLayout({ children }: { children: React.ReactNode }) {
         <>
             {children}
             <TripMusicPlayer />
-            <DailyQuizPopup />
         </>
     );
 }

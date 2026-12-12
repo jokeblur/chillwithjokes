@@ -61,6 +61,9 @@
     border-color: #e8dfc7;
     border-radius: 20px;
 }
+.current-activity-modal > button[data-slot="dialog-close"] {
+    display: none;
+}
 .current-activity-title {
     padding-right: 28px;
     font-size: 22px;
@@ -91,11 +94,6 @@
     margin: 6px 0;
     font-size: 15px;
     font-weight: 800;
-}
-.current-activity-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
 }
 .public-intip {
     margin-top: 24px;
@@ -295,7 +293,8 @@
     font-size: 12px;
     font-weight: 800;
 }
-.peek-form input {
+.peek-form input,
+.peek-form select {
     min-height: 44px;
     padding: 10px 12px;
     background: white;

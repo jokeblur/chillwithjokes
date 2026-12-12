@@ -39,6 +39,17 @@ Jam mulai termasuk, jam selesai tidak termasuk. Pop-up tidak mengubah status
 atau checklist, dan tidak muncul untuk admin, tamu, atau jika tidak ada kegiatan.
 Jika koneksi gagal, aplikasi menampilkan pemberitahuan alih-alih jadwal lama.
 
+## Musik perjalanan
+
+Admin dapat mengelola playlist dari **Dashboard → Playlist perjalanan**.
+Unggah file MP3, M4A, OGG, atau WAV hingga 20 MB; judul dan penyanyi boleh
+diisi, dengan judul otomatis diambil dari nama file bila dikosongkan. File
+disimpan privat dan hanya dapat diputar oleh peserta yang disetujui serta
+pengunjung yang mendapat akses Intip. Tombol **Lagu berikutnya** berada di
+bawah tombol Putar dan berpindah ke lagu berikutnya dalam playlist. Info judul
+dan penyanyi muncul sebentar saat lagu berganti. Lagu bawaan tetap digunakan
+sebelum admin mengunggah lagu.
+
 ## Penghargaan dan sertifikat
 
 Admin menghubungkan setiap akun yang sudah disetujui ke orang yang sesuai melalui
@@ -129,6 +140,32 @@ sebelum itu jawaban lama tetap dapat digunakan seperti sebelumnya.
 
 Tebakan merupakan akses ringan, bukan perlindungan untuk informasi rahasia:
 jawaban dapat dibagikan oleh pengunjung.
+
+## Kuis harian
+
+Admin dapat melihat, menambah, mengubah, menonaktifkan, dan menghapus
+pertanyaan esai atau pilihan ganda A/B/C melalui **Dashboard → Pertanyaan
+kuis → Atur**, atau mengimpor file Excel (.xlsx/.xls) dan CSV. Soal yang sudah
+pernah dipakai tidak dapat dihapus agar riwayat jawaban dan skor tetap aman;
+nonaktifkan soal tersebut. Unduh template Excel dari bagian impor untuk mendapatkan sheet
+pertanyaan kosong dan petunjuk pengisian. Baris pertama menjadi judul kolom:
+`Pertanyaan`, `Jenis`, `Jawaban`,
+`A`, `B`, `C`. Kolom `Pertanyaan` dan `Jawaban` wajib; jenis soal dapat diisi
+`Esai` atau `Pilihan Ganda`. Untuk esai, `Jawaban` berisi jawaban benar. Untuk
+pilihan ganda, isi pilihan A/B/C dan isi `Jawaban` dengan huruf opsi yang benar.
+Baris esai boleh membiarkan kolom A/B/C kosong. Import menerima hingga 500 soal
+per file, memvalidasi semua baris sebelum menyimpan, dan membatalkan seluruh
+import jika ada baris yang tidak valid.
+
+Jawaban tidak membedakan huruf besar-kecil dan mengabaikan spasi. Jawaban
+disimpan sebagai hash untuk pemeriksaan dan terenkripsi untuk ditampilkan hanya
+setelah peserta salah menjawab. Untuk soal lama bertipe esai yang dibuat sebelum
+fitur ini, admin perlu mengedit dan mengisi ulang jawaban benar karena hash lama
+tidak dapat dikembalikan menjadi teks. Kuis harian memerlukan sedikitnya 50
+pertanyaan aktif. Setiap peserta mendapat enam pertanyaan acak yang disimpan
+khusus untuk akunnya pada hari tersebut. Satu pertanyaan ditampilkan setiap
+kali peserta membuka aplikasi; pertanyaan yang belum dijawab tetap menunggu.
+Setiap pertanyaan hanya bisa dijawab sekali, dan jawaban benar bernilai 10 poin.
 
 ## Penyimpanan galeri Google Drive
 

@@ -8,13 +8,26 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['trip_id', 'question', 'answer_hash', 'is_active'])]
-#[Hidden(['answer_hash'])]
+/**
+ * @property int<0, max> $id
+ * @property string $question
+ * @property string $answer_hash
+ * @property string|null $correct_answer
+ * @property string $type
+ * @property array<string, string>|null $options
+ * @property bool $is_active
+ */
+#[Fillable(['trip_id', 'question', 'answer_hash', 'correct_answer', 'is_active', 'type', 'options'])]
+#[Hidden(['answer_hash', 'correct_answer'])]
 class TripQuizQuestion extends Model
 {
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return [
+            'is_active' => 'boolean',
+            'options' => 'array',
+            'correct_answer' => 'encrypted',
+        ];
     }
 
     /** @return BelongsTo<Trip, $this> */
@@ -27,5 +40,17 @@ class TripQuizQuestion extends Model
     public function dailyAssignments(): HasMany
     {
         return $this->hasMany(TripQuizDailyQuestion::class, 'question_id');
+    }
+
+    /** @return HasMany<TripQuizUserDailyQuestion, $this> */
+    public function userDailyAssignments(): HasMany
+    {
+        return $this->hasMany(TripQuizUserDailyQuestion::class, 'question_id');
+    }
+
+    /** @return HasMany<TripQuizAttempt, $this> */
+    public function attempts(): HasMany
+    {
+        return $this->hasMany(TripQuizAttempt::class, 'question_id');
     }
 }

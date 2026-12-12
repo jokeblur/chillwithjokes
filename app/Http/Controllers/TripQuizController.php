@@ -21,15 +21,15 @@ class TripQuizController extends Controller
     public function answer(Request $request, TripQuiz $quiz): JsonResponse
     {
         $data = $request->validate([
+            'question_id' => ['required', 'integer', 'min:1'],
             'answer' => ['required', 'string', 'max:200', 'regex:/[^\s\p{Z}]/u'],
         ]);
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         $user = $this->user($request);
-        $result = $quiz->answer($trip, $user, $data['answer']);
+        $result = $quiz->answer($trip, $user, (int) $data['question_id'], $data['answer']);
 
         return response()->json([
-            'result' => $result,
-            'quiz' => $quiz->snapshot($trip, $user),
+            ...$result,
         ])->header('Cache-Control', 'no-store');
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Activity;
 use App\Models\Trip;
+use App\Models\TripQuizQuestion;
 use App\Services\TripQuiz;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,8 +28,30 @@ class DashboardController extends Controller
                 ? $trip->peekQuestions()->orderBy('id')->get(['id', 'question'])
                 : [],
             'quizQuestions' => $request->user()?->can('manage-trip') && $trip
-                ? $trip->quizQuestions()->orderBy('id')->get(['id', 'question', 'is_active'])
+                ? $trip->quizQuestions()->orderBy('id')
+                    ->get(['id', 'question', 'type', 'options', 'is_active', 'correct_answer'])
+                    ->map(fn (TripQuizQuestion $question): array => [
+                        'id' => $question->id,
+                        'question' => $question->question,
+                        'type' => $question->type,
+                        'options' => $question->options,
+                        'is_active' => $question->is_active,
+                        'hasCorrectAnswer' => $question->correct_answer !== null
+                            || $question->type === 'multiple_choice',
+                    ])
+                    ->values()
                 : [],
+            'quizDailyQuestionCount' => TripQuiz::DAILY_QUESTION_COUNT,
+            'quizMinimumActiveQuestions' => TripQuiz::MIN_ACTIVE_QUESTION_POOL,
+            'quizImportMessage' => $request->user()?->can('manage-trip')
+                ? $request->session()->get('quiz_import_message')
+                : null,
+            'musicTracks' => $request->user()?->can('manage-trip') && $trip
+                ? $trip->musicTracks()->orderBy('id')->get(['id', 'title', 'artist'])
+                : [],
+            'musicMessage' => $request->user()?->can('manage-trip')
+                ? $request->session()->get('music_message')
+                : null,
             'quizLeaderboard' => $trip ? $quiz->leaderboard($trip) : [],
         ]);
     }

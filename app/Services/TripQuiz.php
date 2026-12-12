@@ -4,52 +4,60 @@ namespace App\Services;
 
 use App\Models\Trip;
 use App\Models\TripQuizAttempt;
-use App\Models\TripQuizDailyQuestion;
 use App\Models\TripQuizQuestion;
+use App\Models\TripQuizUserDailyQuestion;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
+/**
+ * @phpstan-type QuizSnapshot array{
+ *     date: string,
+ *     question: array{id: int<0, max>, question: string, type: string, options: array<string, string>|null}|null,
+ *     attempt: array{isCorrect: bool, score: int<0, max>}|null,
+ *     questionNumber: int|null,
+ *     answeredCount: int,
+ *     totalQuestions: int,
+ *     ready: bool,
+ *     completed: bool,
+ *     myScore: int,
+ *     myRank: int|null,
+ *     leaderboard: list<array{rank: int, name: string, score: int}>
+ * }
+ */
 class TripQuiz
 {
+    public const DAILY_QUESTION_COUNT = 6;
+
+    public const MIN_ACTIVE_QUESTION_POOL = 50;
+
     /**
-     * @return array{
-     *     date: string,
-     *     question: array{id: int<0, max>, question: string}|null,
-     *     attempt: array{isCorrect: bool, score: int<0, max>}|null,
-     *     myScore: int,
-     *     myRank: int|null,
-     *     leaderboard: list<array{rank: int, name: string, score: int}>
-     * }
+     * @return QuizSnapshot
      */
     public function snapshot(Trip $trip, User $user): array
     {
         $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
-        $question = $this->dailyQuestion($trip, $date);
-        $attempt = TripQuizAttempt::query()
-            ->where('trip_id', $trip->id)
-            ->where('user_id', $user->id)
-            ->whereDate('quiz_date', $date)
-            ->first();
-        $ranking = $this->ranking($trip);
-        $userRank = $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id);
+        $assignments = $this->dailyQuestions($trip, $user, $date);
+        $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
+        $ready = $assignments->count() === self::DAILY_QUESTION_COUNT;
+        $current = $ready
+            ? $assignments->first(fn (TripQuizUserDailyQuestion $assignment): bool => ! $attempts->has($assignment->question_id))
+            : null;
+        $answeredCount = $attempts->count();
 
-        return [
-            'date' => $date,
-            'question' => $question ? [
-                'id' => $question->id,
-                'question' => $question->question,
-            ] : null,
-            'attempt' => $attempt ? [
-                'isCorrect' => $attempt->is_correct,
-                'score' => $attempt->score,
-            ] : null,
-            'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
-            'myRank' => $userRank === false ? null : $userRank + 1,
-            'leaderboard' => $this->formatLeaderboard($ranking),
-        ];
+        return $this->formatState(
+            $trip,
+            $user,
+            $date,
+            $current?->question,
+            null,
+            $current ? (int) $current->position : null,
+            $answeredCount,
+            $ready,
+            $ready && $current === null,
+        );
     }
 
     /**
@@ -60,15 +68,61 @@ class TripQuiz
         return $this->formatLeaderboard($this->ranking($trip));
     }
 
-    /** @return array{isCorrect: bool, score: int, alreadyAnswered: bool} */
-    public function answer(Trip $trip, User $user, string $answer): array
+    /**
+     * @return array{
+     *     result: array{isCorrect: bool, score: int, alreadyAnswered: bool, correctAnswer: string|null},
+     *     quiz: QuizSnapshot
+     * }
+     */
+    public function answer(Trip $trip, User $user, int $questionId, string $answer): array
     {
         $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
-        $question = $this->dailyQuestion($trip, $date);
-        if ($question === null) {
-            abort(409, 'Kuis hari ini belum tersedia.');
+        $assignments = $this->dailyQuestions($trip, $user, $date);
+        if ($assignments->count() !== self::DAILY_QUESTION_COUNT) {
+            abort(409, 'Kuis hari ini belum tersedia. Admin perlu menambahkan 50 pertanyaan aktif.');
         }
 
+        $assignment = $assignments->first(
+            fn (TripQuizUserDailyQuestion $entry): bool => $entry->question_id === $questionId,
+        );
+        if ($assignment === null) {
+            abort(409, 'Pertanyaan ini bukan bagian dari kuis harianmu.');
+        }
+
+        $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
+        $existingAttempt = $attempts->get($questionId);
+        if ($existingAttempt instanceof TripQuizAttempt) {
+            return [
+                'result' => [
+                    'isCorrect' => $existingAttempt->is_correct,
+                    'score' => $existingAttempt->score,
+                    'alreadyAnswered' => true,
+                    'correctAnswer' => $existingAttempt->is_correct
+                        ? null
+                        : $this->correctAnswerFor($assignment->question),
+                ],
+                'quiz' => $this->formatState(
+                    $trip,
+                    $user,
+                    $date,
+                    $assignment->question,
+                    $existingAttempt,
+                    (int) $assignment->position,
+                    $attempts->count(),
+                    true,
+                    $attempts->count() === self::DAILY_QUESTION_COUNT,
+                ),
+            ];
+        }
+
+        $current = $assignments->first(
+            fn (TripQuizUserDailyQuestion $entry): bool => ! $attempts->has($entry->question_id),
+        );
+        if ($current === null || $current->question_id !== $questionId) {
+            abort(409, 'Jawab pertanyaan yang sedang ditampilkan terlebih dahulu.');
+        }
+
+        $question = $assignment->question;
         $normalized = $this->normalizeAnswer($answer);
         $isCorrect = Hash::check($normalized, $question->answer_hash);
         $score = $isCorrect ? 10 : 0;
@@ -85,48 +139,173 @@ class TripQuiz
         $attempt = TripQuizAttempt::query()
             ->where('trip_id', $trip->id)
             ->where('user_id', $user->id)
-            ->whereDate('quiz_date', $date)
+            ->where('quiz_date', $date)
+            ->where('question_id', $questionId)
             ->firstOrFail();
+        $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
+        $answeredCount = $attempts->count();
 
         return [
-            'isCorrect' => $attempt->is_correct,
-            'score' => $attempt->score,
-            'alreadyAnswered' => $inserted === 0,
+            'result' => [
+                'isCorrect' => $attempt->is_correct,
+                'score' => $attempt->score,
+                'alreadyAnswered' => $inserted === 0,
+                'correctAnswer' => $attempt->is_correct
+                    ? null
+                    : $this->correctAnswerFor($question),
+            ],
+            'quiz' => $this->formatState(
+                $trip,
+                $user,
+                $date,
+                $question,
+                $attempt,
+                (int) $assignment->position,
+                $answeredCount,
+                true,
+                $answeredCount === self::DAILY_QUESTION_COUNT,
+            ),
         ];
     }
 
-    private function dailyQuestion(Trip $trip, string $date): ?TripQuizQuestion
+    /**
+     * @return Collection<int, TripQuizUserDailyQuestion>
+     */
+    private function dailyQuestions(Trip $trip, User $user, string $date): Collection
     {
-        $assignment = TripQuizDailyQuestion::query()
-            ->where('trip_id', $trip->id)
-            ->whereDate('quiz_date', $date)
-            ->first();
-        if ($assignment !== null) {
-            return $assignment->question;
+        return DB::transaction(function () use ($trip, $user, $date): Collection {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $query = fn () => TripQuizUserDailyQuestion::query()
+                ->where('trip_id', $trip->id)
+                ->where('user_id', $user->id)
+                ->where('quiz_date', $date)
+                ->with('question')
+                ->orderBy('position');
+
+            $assignments = $query()->get();
+            if ($assignments->count() === self::DAILY_QUESTION_COUNT) {
+                return $assignments;
+            }
+
+            $activeQuestions = TripQuizQuestion::query()
+                ->where('trip_id', $trip->id)
+                ->where('is_active', true);
+            if ($activeQuestions->count() < self::MIN_ACTIVE_QUESTION_POOL) {
+                return collect();
+            }
+
+            if ($assignments->isEmpty()) {
+                $legacyAttempt = TripQuizAttempt::query()
+                    ->where('trip_id', $trip->id)
+                    ->where('user_id', $user->id)
+                    ->where('quiz_date', $date)
+                    ->orderBy('id')
+                    ->first();
+
+                if ($legacyAttempt !== null) {
+                    TripQuizUserDailyQuestion::query()->create([
+                        'trip_id' => $trip->id,
+                        'user_id' => $user->id,
+                        'question_id' => $legacyAttempt->question_id,
+                        'quiz_date' => $date,
+                        'position' => 1,
+                    ]);
+                    $assignments = $query()->get();
+                }
+            }
+
+            $usedQuestionIds = $assignments->pluck('question_id')->all();
+            $usedPositions = $assignments->pluck('position')->map(fn ($position): int => (int) $position)->all();
+            $missingPositions = array_values(array_diff(
+                range(1, self::DAILY_QUESTION_COUNT),
+                $usedPositions,
+            ));
+
+            if ($missingPositions !== []) {
+                $questionIds = TripQuizQuestion::query()
+                    ->where('trip_id', $trip->id)
+                    ->where('is_active', true)
+                    ->whereNotIn('id', $usedQuestionIds)
+                    ->inRandomOrder()
+                    ->limit(count($missingPositions))
+                    ->pluck('id');
+                if ($questionIds->count() !== count($missingPositions)) {
+                    return collect();
+                }
+
+                foreach ($missingPositions as $index => $position) {
+                    TripQuizUserDailyQuestion::query()->create([
+                        'trip_id' => $trip->id,
+                        'user_id' => $user->id,
+                        'question_id' => $questionIds[$index],
+                        'quiz_date' => $date,
+                        'position' => $position,
+                    ]);
+                }
+            }
+
+            return $query()->get();
+        });
+    }
+
+    /**
+     * @param  Collection<int, TripQuizUserDailyQuestion>  $assignments
+     * @return Collection<int, TripQuizAttempt>
+     */
+    private function attemptsForAssignments(Trip $trip, User $user, string $date, Collection $assignments): Collection
+    {
+        if ($assignments->isEmpty()) {
+            return collect();
         }
 
-        $questionId = TripQuizQuestion::query()
+        return TripQuizAttempt::query()
             ->where('trip_id', $trip->id)
-            ->where('is_active', true)
-            ->inRandomOrder()
-            ->value('id');
-        if ($questionId === null) {
-            return null;
-        }
+            ->where('user_id', $user->id)
+            ->where('quiz_date', $date)
+            ->whereIn('question_id', $assignments->pluck('question_id'))
+            ->get()
+            ->keyBy('question_id');
+    }
 
-        DB::table('trip_quiz_daily_questions')->insertOrIgnore([
-            'trip_id' => $trip->id,
-            'question_id' => $questionId,
-            'quiz_date' => $date,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+    /**
+     * @return QuizSnapshot
+     */
+    private function formatState(
+        Trip $trip,
+        User $user,
+        string $date,
+        ?TripQuizQuestion $question,
+        ?TripQuizAttempt $attempt,
+        ?int $questionNumber,
+        int $answeredCount,
+        bool $ready,
+        bool $completed,
+    ): array {
+        $ranking = $this->ranking($trip);
+        $userRank = $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id);
 
-        return TripQuizDailyQuestion::query()
-            ->where('trip_id', $trip->id)
-            ->whereDate('quiz_date', $date)
-            ->firstOrFail()
-            ->question;
+        return [
+            'date' => $date,
+            'question' => $question ? [
+                'id' => $question->id,
+                'question' => $question->question,
+                'type' => $question->type,
+                'options' => $question->options,
+            ] : null,
+            'attempt' => $attempt ? [
+                'isCorrect' => $attempt->is_correct,
+                'score' => $attempt->score,
+            ] : null,
+            'questionNumber' => $questionNumber,
+            'answeredCount' => $answeredCount,
+            'totalQuestions' => self::DAILY_QUESTION_COUNT,
+            'ready' => $ready,
+            'completed' => $completed,
+            'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
+            'myRank' => $userRank === false ? null : $userRank + 1,
+            'leaderboard' => $this->formatLeaderboard($ranking),
+        ];
     }
 
     /**
@@ -164,6 +343,34 @@ class TripQuiz
                 'score' => $row['score'],
             ],
         )->all());
+    }
+
+    private function correctAnswerFor(TripQuizQuestion $question): ?string
+    {
+        if ($question->correct_answer !== null) {
+            if ($question->type !== 'multiple_choice') {
+                return $question->correct_answer;
+            }
+
+            $key = strtoupper($question->correct_answer);
+            $option = $question->options[$key] ?? null;
+
+            return is_string($option) ? "{$key}. {$option}" : $key;
+        }
+
+        if ($question->type !== 'multiple_choice') {
+            return null;
+        }
+
+        foreach ($question->options ?? [] as $key => $option) {
+            if (
+                Hash::check($this->normalizeAnswer((string) $key), $question->answer_hash)
+            ) {
+                return strtoupper((string) $key).'. '.$option;
+            }
+        }
+
+        return null;
     }
 
     private function normalizeAnswer(string $answer): string

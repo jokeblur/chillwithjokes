@@ -41,6 +41,12 @@ class Trip extends Model
         return $this->hasMany(TripQuizQuestion::class);
     }
 
+    /** @return HasMany<TripMusicTrack, $this> */
+    public function musicTracks(): HasMany
+    {
+        return $this->hasMany(TripMusicTrack::class);
+    }
+
     /** @return HasMany<Participant, $this> */
     public function participants(): HasMany
     {

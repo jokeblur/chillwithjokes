@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\ChecklistAccessController;
 use App\Http\Controllers\Admin\ParticipantManagementController;
+use App\Http\Controllers\ChecklistAccessController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\GalleryInteractionController;
@@ -14,6 +14,7 @@ use App\Http\Controllers\TripDatesController;
 use App\Http\Controllers\TripDetailsAdminController;
 use App\Http\Controllers\TripDetailsController;
 use App\Http\Controllers\TripMusicController;
+use App\Http\Controllers\TripMusicTrackController;
 use App\Http\Controllers\TripNameController;
 use App\Http\Controllers\TripQuizController;
 use App\Http\Controllers\TripQuizQuestionController;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [PeekController::class, 'home'])->name('home');
 Route::get('trip-music', TripMusicController::class)->name('trip.music');
+Route::get('trip-music/playlist', [TripMusicTrackController::class, 'playlist'])->name('trip.music.playlist');
+Route::get('trip-music/tracks/{track}', [TripMusicTrackController::class, 'show'])->whereNumber('track')->name('trip.music.track');
 Route::get('galeri', [GalleryController::class, 'index'])->name('gallery.index');
 Route::get('galeri/{gallery}/foto', [GalleryController::class, 'file'])->name('gallery.file');
 Route::get('galeri/{gallery}/foto/{image}', [GalleryController::class, 'image'])->name('gallery.image');
@@ -86,7 +89,12 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::put('peek-questions/{question}', [PeekController::class, 'update'])->whereNumber('question')->name('peek.update');
         Route::delete('peek-questions/{question}', [PeekController::class, 'destroy'])->whereNumber('question')->name('peek.destroy');
         Route::post('kuis/pertanyaan', [TripQuizQuestionController::class, 'store'])->name('quiz-questions.store');
+        Route::get('kuis/pertanyaan/template', [TripQuizQuestionController::class, 'template'])->name('quiz-questions.template');
+        Route::post('kuis/pertanyaan/import', [TripQuizQuestionController::class, 'import'])->name('quiz-questions.import');
         Route::put('kuis/pertanyaan/{question}', [TripQuizQuestionController::class, 'update'])->whereNumber('question')->name('quiz-questions.update');
+        Route::delete('kuis/pertanyaan/{question}', [TripQuizQuestionController::class, 'destroy'])->whereNumber('question')->name('quiz-questions.destroy');
+        Route::post('trip-music/tracks', [TripMusicTrackController::class, 'store'])->name('trip-music.store');
+        Route::delete('trip-music/tracks/{track}', [TripMusicTrackController::class, 'destroy'])->whereNumber('track')->name('trip-music.destroy');
         Route::patch('checklist-access/{user}', ChecklistAccessController::class)->name('checklist-access.update');
         Route::patch('participant-approval/{user}', [ChecklistAccessController::class, 'approve'])->name('participant-approval.update');
         Route::post('packing', [PackingController::class, 'store'])->name('packing.store');

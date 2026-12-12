@@ -1,15 +1,22 @@
 import { router } from '@inertiajs/react';
 import { Clock3, MapPin } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
     Dialog,
-    DialogClose,
     DialogContent,
     DialogDescription,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DailyQuizContent,
+    isQuizAnswerResult,
+    isQuizState,
+    type QuizAnswerResult,
+    type QuizState,
+} from '@/components/daily-quiz-popup';
 import '../../css/public-trip.css';
+import '../../css/trip-quiz.css';
 
 type CurrentActivity = {
     id: number;
@@ -19,10 +26,25 @@ type CurrentActivity = {
     location: string | null;
 };
 
-const popupStateEvent = 'trip-current-activity-popup-state';
+function isCurrentActivity(value: unknown): value is CurrentActivity {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'id' in value &&
+        typeof value.id === 'number' &&
+        'name' in value &&
+        typeof value.name === 'string' &&
+        'startTime' in value &&
+        typeof value.startTime === 'string' &&
+        'endTime' in value &&
+        (value.endTime === null || typeof value.endTime === 'string') &&
+        'location' in value &&
+        (value.location === null || typeof value.location === 'string')
+    );
+}
 
-function notifyPopupState(open: boolean) {
-    window.dispatchEvent(new CustomEvent(popupStateEvent, { detail: open }));
+function isCurrentActivityList(value: unknown): value is CurrentActivity[] {
+    return Array.isArray(value) && value.every(isCurrentActivity);
 }
 
 function isParticipant(auth: unknown): boolean {
@@ -39,14 +61,30 @@ function isParticipant(auth: unknown): boolean {
     );
 }
 
+function isQuizAvailable(quiz: QuizState): boolean {
+    return quiz.ready && (quiz.question !== null || quiz.completed);
+}
+
 export function CurrentActivityPopup() {
     const [activities, setActivities] = useState<CurrentActivity[]>([]);
+    const [quiz, setQuiz] = useState<QuizState | null>(null);
+    const [answer, setAnswer] = useState('');
+    const [answerResult, setAnswerResult] = useState<QuizAnswerResult | null>(
+        null,
+    );
+    const [message, setMessage] = useState('');
+    const [submitting, setSubmitting] = useState(false);
     const [open, setOpen] = useState(false);
 
-    const updateOpen = useCallback((nextOpen: boolean) => {
-        setOpen(nextOpen);
-        notifyPopupState(nextOpen);
-    }, []);
+    const hasUnansweredQuestion =
+        quiz?.ready === true && quiz.question !== null && quiz.attempt === null;
+
+    useEffect(() => {
+        if (!open || hasUnansweredQuestion) return;
+
+        const timer = window.setTimeout(() => setOpen(false), 5000);
+        return () => window.clearTimeout(timer);
+    }, [hasUnansweredQuestion, open]);
 
     useEffect(() => {
         let eligible = document.body.dataset.approvedParticipant === '1';
@@ -54,34 +92,79 @@ export function CurrentActivityPopup() {
 
         async function refresh() {
             if (!eligible) {
-                notifyPopupState(false);
+                setActivities([]);
+                setQuiz(null);
+                setAnswerResult(null);
+                setOpen(false);
                 return;
             }
             if (document.visibilityState !== 'visible') return;
+
             request?.abort();
             const controller = new AbortController();
             request = controller;
-            try {
-                const response = await fetch('/kegiatan-saat-ini', {
-                    headers: { Accept: 'application/json' },
-                    cache: 'no-store',
-                    signal: controller.signal,
-                });
+            const activityRequest = fetch('/kegiatan-saat-ini', {
+                headers: { Accept: 'application/json' },
+                cache: 'no-store',
+                signal: controller.signal,
+            }).then(async (response) => {
                 if (!response.ok) throw new Error('Gagal memuat kegiatan.');
                 const result: unknown = await response.json();
-                if (!Array.isArray(result))
+                if (!isCurrentActivityList(result)) {
                     throw new Error('Data kegiatan tidak valid.');
-                if (controller.signal.aborted) return;
-                setActivities(result);
-                updateOpen(result.length > 0);
-            } catch (error) {
-                if (controller.signal.aborted) return;
-                updateOpen(false);
-                console.error('Kegiatan saat ini gagal diperbarui:', error);
+                }
+                return result;
+            });
+            const quizRequest = fetch('/kuis/data', {
+                headers: { Accept: 'application/json' },
+                cache: 'no-store',
+                signal: controller.signal,
+            }).then(async (response) => {
+                if (!response.ok)
+                    throw new Error('Kuis hari ini belum dapat dimuat.');
+                const result: unknown = await response.json();
+                if (!isQuizState(result))
+                    throw new Error('Data kuis tidak valid.');
+                return result;
+            });
+
+            const [activityResult, quizResult] = await Promise.allSettled([
+                activityRequest,
+                quizRequest,
+            ]);
+            if (controller.signal.aborted) return;
+
+            let shouldOpen = false;
+            if (activityResult.status === 'fulfilled') {
+                setActivities(activityResult.value);
+                shouldOpen = activityResult.value.length > 0;
+            } else {
+                setActivities([]);
+                console.error(
+                    'Kegiatan saat ini gagal diperbarui:',
+                    activityResult.reason,
+                );
                 toast.error(
                     'Kegiatan saat ini belum dapat diperbarui. Periksa koneksi atau masuk kembali.',
                 );
             }
+
+            if (quizResult.status === 'fulfilled') {
+                setQuiz(quizResult.value);
+                setAnswer('');
+                setAnswerResult(null);
+                setMessage('');
+                shouldOpen ||= isQuizAvailable(quizResult.value);
+            } else {
+                setQuiz(null);
+                setAnswerResult(null);
+                console.error('Kuis harian gagal dimuat:', quizResult.reason);
+                toast.error(
+                    'Kuis harian gagal dimuat. Periksa koneksi internet.',
+                );
+            }
+
+            setOpen(shouldOpen);
         }
 
         function onVisibilityChange() {
@@ -89,7 +172,7 @@ export function CurrentActivityPopup() {
                 void refresh();
             } else {
                 request?.abort();
-                updateOpen(false);
+                setOpen(false);
             }
         }
 
@@ -101,12 +184,17 @@ export function CurrentActivityPopup() {
             const nextEligible = isParticipant(event.detail.page.props.auth);
             if (!nextEligible) {
                 request?.abort();
-                updateOpen(false);
+                eligible = false;
+                setActivities([]);
+                setQuiz(null);
+                setAnswerResult(null);
+                setOpen(false);
             } else if (!eligible) {
                 eligible = true;
                 void refresh();
+            } else {
+                setOpen(false);
             }
-            eligible = nextEligible;
         });
 
         document.addEventListener('visibilitychange', onVisibilityChange);
@@ -121,52 +209,142 @@ export function CurrentActivityPopup() {
             );
             window.removeEventListener('pageshow', onPageShow);
         };
-    }, [updateOpen]);
+    }, []);
+
+    async function submitAnswer(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!quiz?.question) {
+            setMessage('Pertanyaan kuis tidak tersedia. Muat ulang halaman.');
+            return;
+        }
+        setSubmitting(true);
+        setMessage('');
+        try {
+            const token = document.querySelector<HTMLMetaElement>(
+                'meta[name="csrf-token"]',
+            )?.content;
+            if (!token) {
+                throw new Error(
+                    'Token keamanan tidak tersedia. Muat ulang halaman.',
+                );
+            }
+            const response = await fetch('/kuis/jawab', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': token,
+                },
+                body: JSON.stringify({
+                    question_id: quiz.question.id,
+                    answer,
+                }),
+            });
+            const payload: unknown = await response.json();
+            if (!response.ok) {
+                if (
+                    typeof payload === 'object' &&
+                    payload !== null &&
+                    'errors' in payload &&
+                    typeof payload.errors === 'object' &&
+                    payload.errors !== null &&
+                    'answer' in payload.errors &&
+                    Array.isArray(payload.errors.answer)
+                ) {
+                    throw new Error(String(payload.errors.answer[0]));
+                }
+                if (
+                    typeof payload === 'object' &&
+                    payload !== null &&
+                    'message' in payload &&
+                    typeof payload.message === 'string'
+                ) {
+                    throw new Error(payload.message);
+                }
+                throw new Error('Jawaban gagal dikirim. Coba lagi.');
+            }
+            if (
+                typeof payload !== 'object' ||
+                payload === null ||
+                !('quiz' in payload) ||
+                !isQuizState(payload.quiz) ||
+                !('result' in payload) ||
+                !isQuizAnswerResult(payload.result)
+            ) {
+                throw new Error('Data kuis tidak valid.');
+            }
+
+            setQuiz(payload.quiz);
+            setAnswerResult(payload.result);
+            setAnswer('');
+            setMessage('');
+        } catch (error) {
+            setMessage(
+                error instanceof Error
+                    ? error.message
+                    : 'Jawaban gagal dikirim. Coba lagi.',
+            );
+        } finally {
+            setSubmitting(false);
+        }
+    }
 
     return (
-        <Dialog open={open} onOpenChange={updateOpen}>
-            <DialogContent className="current-activity-modal">
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent className="current-activity-modal quiz-popup">
                 <p className="trip-overline">SAAT INI · WIB</p>
                 <DialogTitle className="current-activity-title">
                     Acara sedang berlangsung
                 </DialogTitle>
                 <DialogDescription className="current-activity-description">
-                    Berikut kegiatan sesuai jadwal saat ini.
+                    {activities.length
+                        ? 'Berikut kegiatan sesuai jadwal saat ini.'
+                        : 'Belum ada acara yang sedang berlangsung saat ini.'}
                 </DialogDescription>
-                <div className="current-activity-list">
-                    {activities.map((activity) => (
-                        <article
-                            key={activity.id}
-                            className="current-activity-item"
-                        >
-                            <span>
-                                <Clock3 size={15} /> {activity.startTime}
-                                {activity.endTime
-                                    ? ` – ${activity.endTime}`
-                                    : ''}{' '}
-                                WIB
-                            </span>
-                            <h3>{activity.name}</h3>
-                            {activity.location && (
-                                <p>
-                                    <MapPin size={14} /> {activity.location}
-                                </p>
-                            )}
-                        </article>
-                    ))}
-                </div>
-                <div className="current-activity-actions">
-                    <button
-                        className="peek-primary"
-                        type="button"
-                        onClick={() => {
-                            updateOpen(false);
-                            router.visit('/rundown');
+                {activities.length > 0 && (
+                    <div className="current-activity-list">
+                        {activities.map((activity) => (
+                            <article
+                                key={activity.id}
+                                className="current-activity-item"
+                            >
+                                <span>
+                                    <Clock3 size={15} /> {activity.startTime}
+                                    {activity.endTime
+                                        ? ` – ${activity.endTime}`
+                                        : ''}{' '}
+                                    WIB
+                                </span>
+                                <h3>{activity.name}</h3>
+                                {activity.location && (
+                                    <p>
+                                        <MapPin size={14} /> {activity.location}
+                                    </p>
+                                )}
+                            </article>
+                        ))}
+                    </div>
+                )}
+                <div
+                    className={
+                        activities.length > 0
+                            ? 'current-activity-quiz'
+                            : undefined
+                    }
+                >
+                    <DailyQuizContent
+                        quiz={quiz}
+                        answer={answer}
+                        result={answerResult}
+                        submitting={submitting}
+                        message={message}
+                        onAnswerChange={setAnswer}
+                        onSubmit={submitAnswer}
+                        onOpenLeaderboard={() => {
+                            setOpen(false);
+                            router.visit('/dashboard#quiz-leaderboard');
                         }}
-                    >
-                        Lihat rundown
-                    </button>
-                    <DialogClose className="peek-secondary">Tutup</DialogClose>
+                    />
                 </div>
             </DialogContent>
         </Dialog>

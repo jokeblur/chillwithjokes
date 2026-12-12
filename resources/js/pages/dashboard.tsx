@@ -1,5 +1,11 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+} from 'react';
 import {
     ArrowDown,
     ArrowUpRight,
@@ -78,7 +84,16 @@ function formatDate(date: string, options: Intl.DateTimeFormatOptions): string {
 }
 
 type PeekQuestion = { id: number; question: string };
-type QuizQuestion = { id: number; question: string; is_active: boolean };
+type QuizOptions = { A: string; B: string; C: string };
+type QuizQuestion = {
+    id: number;
+    question: string;
+    type: 'essay' | 'multiple_choice';
+    options: QuizOptions | null;
+    is_active: boolean;
+    hasCorrectAnswer: boolean;
+};
+type MusicTrack = { id: number; title: string; artist: string | null };
 type LeaderboardEntry = { rank: number; name: string; score: number };
 
 function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
@@ -661,18 +676,44 @@ function PeekSettings({ questions }: { questions: PeekQuestion[] }) {
     );
 }
 
-function QuizSettings({ questions }: { questions: QuizQuestion[] }) {
+function QuizSettings({
+    questions,
+    importMessage,
+    dailyQuestionCount,
+    minimumActiveQuestions,
+}: {
+    questions: QuizQuestion[];
+    importMessage: string | null;
+    dailyQuestionCount: number;
+    minimumActiveQuestions: number;
+}) {
     const [open, setOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
+    const [editingType, setEditingType] = useState<QuizQuestion['type'] | null>(
+        null,
+    );
     const [message, setMessage] = useState('');
     const form = useForm({
         question: '',
         answer: '',
+        type: 'essay' as 'essay' | 'multiple_choice',
+        options: { A: '', B: '', C: '' },
         is_active: true,
     });
+    const importForm = useForm<{ file: File | null }>({ file: null });
+    const [importMessageText, setImportMessageText] = useState(
+        importMessage ?? '',
+    );
+    const activeQuestionCount = questions.filter(
+        (question) => question.is_active,
+    ).length;
+    const editingQuestion = questions.find(
+        (question) => question.id === editingId,
+    );
 
     function resetForm() {
         setEditingId(null);
+        setEditingType(null);
         form.reset();
         form.clearErrors();
     }
@@ -702,6 +743,27 @@ function QuizSettings({ questions }: { questions: QuizQuestion[] }) {
         }
     }
 
+    function importQuestions(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setImportMessageText('');
+        importForm.post('/admin/kuis/pertanyaan/import', {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                importForm.reset();
+                setImportMessageText('Import pertanyaan berhasil.');
+            },
+            onError: (errors: Record<string, string>) =>
+                setImportMessageText(
+                    Object.values(errors)[0] ?? 'Import pertanyaan gagal.',
+                ),
+            onNetworkError: () => {
+                setImportMessageText('Koneksi terputus. File belum diimpor.');
+                return false;
+            },
+        });
+    }
+
     function toggleActive(question: QuizQuestion) {
         router.put(
             `/admin/kuis/pertanyaan/${question.id}`,
@@ -727,6 +789,28 @@ function QuizSettings({ questions }: { questions: QuizQuestion[] }) {
         );
     }
 
+    function removeQuestion(question: QuizQuestion) {
+        if (!window.confirm(`Hapus pertanyaan "${question.question}"?`)) {
+            return;
+        }
+        setMessage('');
+        router.delete(`/admin/kuis/pertanyaan/${question.id}`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                if (editingId === question.id) resetForm();
+                setMessage('Pertanyaan berhasil dihapus.');
+            },
+            onError: (errors: Record<string, string>) =>
+                setMessage(
+                    Object.values(errors)[0] ?? 'Pertanyaan gagal dihapus.',
+                ),
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Pertanyaan belum dihapus.');
+                return false;
+            },
+        });
+    }
+
     return (
         <section className="trip-card peek-settings">
             <div className="trip-section-heading">
@@ -744,125 +828,413 @@ function QuizSettings({ questions }: { questions: QuizQuestion[] }) {
                     {open ? 'Tutup' : 'Atur'}
                 </button>
             </div>
-            {open && (
-                <div id="quiz-settings-panel">
+            <p className="peek-message">
+                {activeQuestionCount} / {minimumActiveQuestions} pertanyaan
+                aktif. Setiap peserta mendapat {dailyQuestionCount} soal acak
+                per hari; diperlukan minimal {minimumActiveQuestions} soal
+                aktif.
+            </p>
+            {questions.length === 0 ? (
+                <p className="peek-message">
+                    Belum ada pertanyaan kuis. Tambahkan pertanyaan atau impor
+                    file Excel untuk memulai.
+                </p>
+            ) : (
+                <>
                     <p className="peek-message">
-                        Satu pertanyaan aktif dipilih untuk semua pemain setiap
-                        hari. Setiap akun mendapat satu kesempatan, jawaban
-                        benar bernilai 10 poin.
+                        {questions.length} pertanyaan tersimpan.
                     </p>
-                    {questions.length === 0 ? (
+                    <ul className="peek-question-list">
+                        {questions.map((question) => (
+                            <li key={question.id} className="peek-question-row">
+                                <span>
+                                    {question.question}
+                                    <small>
+                                        {question.type === 'multiple_choice'
+                                            ? 'Pilihan ganda'
+                                            : 'Esai'}{' '}
+                                        ·{' '}
+                                        {question.is_active
+                                            ? 'Aktif'
+                                            : 'Nonaktif'}
+                                    </small>
+                                </span>
+                                <div>
+                                    <button
+                                        type="button"
+                                        className="peek-secondary"
+                                        onClick={() => {
+                                            setOpen(true);
+                                            setEditingId(question.id);
+                                            setEditingType(question.type);
+                                            form.setData({
+                                                question: question.question,
+                                                answer: '',
+                                                type: question.type,
+                                                options: question.options ?? {
+                                                    A: '',
+                                                    B: '',
+                                                    C: '',
+                                                },
+                                                is_active: question.is_active,
+                                            });
+                                            form.clearErrors();
+                                            setMessage('');
+                                        }}
+                                    >
+                                        Ubah
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="peek-secondary"
+                                        onClick={() => toggleActive(question)}
+                                    >
+                                        {question.is_active
+                                            ? 'Nonaktifkan'
+                                            : 'Aktifkan'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="peek-secondary"
+                                        onClick={() => removeQuestion(question)}
+                                    >
+                                        Hapus
+                                    </button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
+            <div id="quiz-settings-panel">
+                {open && (
+                    <>
                         <p className="peek-message">
-                            Belum ada pertanyaan kuis. Tambahkan pertanyaan
-                            untuk memulai.
+                            {dailyQuestionCount} soal acak dipilih khusus untuk
+                            setiap peserta setiap hari. Satu soal muncul setiap
+                            kali aplikasi dibuka; soal yang belum dijawab akan
+                            tetap menunggu. Jawaban benar bernilai 10 poin.
+                            Soal yang sudah dipakai tidak bisa dihapus agar
+                            riwayat dan skor tetap aman; nonaktifkan soal
+                            tersebut.
                         </p>
-                    ) : (
-                        <ul className="peek-question-list">
-                            {questions.map((question) => (
-                                <li
-                                    key={question.id}
-                                    className="peek-question-row"
-                                >
-                                    <span>
-                                        {question.question}
-                                        <small>
-                                            {question.is_active
-                                                ? 'Aktif'
-                                                : 'Nonaktif'}
-                                        </small>
-                                    </span>
-                                    <div>
-                                        <button
-                                            type="button"
-                                            className="peek-secondary"
-                                            onClick={() => {
-                                                setEditingId(question.id);
-                                                form.setData({
-                                                    question: question.question,
-                                                    answer: '',
-                                                    is_active:
-                                                        question.is_active,
-                                                });
-                                                form.clearErrors();
-                                                setMessage('');
-                                            }}
-                                        >
-                                            Ubah
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="peek-secondary"
-                                            onClick={() =>
-                                                toggleActive(question)
+                        <form className="peek-form" onSubmit={submit}>
+                            <strong>
+                                {editingId === null
+                                    ? 'Tambah pertanyaan'
+                                    : 'Ubah pertanyaan'}
+                            </strong>
+                            <label htmlFor="quiz-question">Pertanyaan</label>
+                            <input
+                                id="quiz-question"
+                                value={form.data.question}
+                                onChange={(event) =>
+                                    form.setData('question', event.target.value)
+                                }
+                                maxLength={255}
+                                required
+                            />
+                            {form.errors.question && (
+                                <p role="alert">{form.errors.question}</p>
+                            )}
+                            <label htmlFor="quiz-type">Jenis pertanyaan</label>
+                            <select
+                                id="quiz-type"
+                                value={form.data.type}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'type',
+                                        event.target.value as
+                                            | 'essay'
+                                            | 'multiple_choice',
+                                    )
+                                }
+                            >
+                                <option value="essay">Esai</option>
+                                <option value="multiple_choice">
+                                    Pilihan ganda (A, B, C)
+                                </option>
+                            </select>
+                            {form.data.type === 'multiple_choice' &&
+                                (['A', 'B', 'C'] as const).map((key) => (
+                                    <div key={key}>
+                                        <label htmlFor={`quiz-option-${key}`}>
+                                            Pilihan {key}
+                                        </label>
+                                        <input
+                                            id={`quiz-option-${key}`}
+                                            value={form.data.options[key]}
+                                            onChange={(event) =>
+                                                form.setData('options', {
+                                                    ...form.data.options,
+                                                    [key]: event.target.value,
+                                                })
                                             }
-                                        >
-                                            {question.is_active
-                                                ? 'Nonaktifkan'
-                                                : 'Aktifkan'}
-                                        </button>
+                                            maxLength={200}
+                                            required
+                                        />
                                     </div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    <form className="peek-form" onSubmit={submit}>
-                        <strong>
-                            {editingId === null
-                                ? 'Tambah pertanyaan'
-                                : 'Ubah pertanyaan'}
-                        </strong>
-                        <label htmlFor="quiz-question">Pertanyaan</label>
-                        <input
-                            id="quiz-question"
-                            value={form.data.question}
-                            onChange={(event) =>
-                                form.setData('question', event.target.value)
-                            }
-                            maxLength={255}
-                            required
-                        />
-                        {form.errors.question && (
-                            <p role="alert">{form.errors.question}</p>
-                        )}
-                        <label htmlFor="quiz-answer">Jawaban benar</label>
-                        <input
-                            id="quiz-answer"
-                            type="password"
-                            value={form.data.answer}
-                            onChange={(event) =>
-                                form.setData('answer', event.target.value)
-                            }
-                            maxLength={200}
-                            required={editingId === null}
-                            autoComplete="new-password"
-                        />
-                        {form.errors.answer && (
-                            <p role="alert">{form.errors.answer}</p>
-                        )}
-                        <small>
-                            Jawaban disimpan dengan hash dan tidak pernah
-                            dikirim ke pemain.
-                        </small>
-                        <button
-                            className="peek-primary"
-                            disabled={form.processing}
-                        >
-                            {editingId === null
-                                ? 'Tambah pertanyaan'
-                                : 'Simpan perubahan'}
-                        </button>
-                        {editingId !== null && (
+                                ))}
+                            <label htmlFor="quiz-answer">Jawaban benar</label>
+                            {form.data.type === 'multiple_choice' ? (
+                                <select
+                                    id="quiz-answer"
+                                    value={form.data.answer}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'answer',
+                                            event.target.value,
+                                        )
+                                    }
+                                    required
+                                >
+                                    <option value="">
+                                        Pilih jawaban benar
+                                    </option>
+                                    {(['A', 'B', 'C'] as const).map((key) => (
+                                        <option key={key} value={key}>
+                                            {key} —{' '}
+                                            {form.data.options[key] ||
+                                                '(kosong)'}
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <input
+                                    id="quiz-answer"
+                                    type="text"
+                                    value={form.data.answer}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'answer',
+                                            event.target.value,
+                                        )
+                                    }
+                                    maxLength={200}
+                                    required={
+                                        editingId === null ||
+                                        form.data.type !== editingType ||
+                                        editingQuestion?.hasCorrectAnswer ===
+                                            false
+                                    }
+                                    autoComplete="new-password"
+                                />
+                            )}
+                            {form.errors.answer && (
+                                <p role="alert">{form.errors.answer}</p>
+                            )}
+                            <small>
+                                {editingId !== null &&
+                                editingQuestion?.hasCorrectAnswer === false
+                                    ? 'Soal lama belum memiliki jawaban yang bisa ditampilkan ketika salah. Masukkan ulang jawaban benar.'
+                                    : 'Jawaban benar disimpan terenkripsi dan hanya ditampilkan setelah peserta menjawab salah.'}
+                            </small>
+                            <button
+                                className="peek-primary"
+                                disabled={form.processing}
+                            >
+                                {editingId === null
+                                    ? 'Tambah pertanyaan'
+                                    : 'Simpan perubahan'}
+                            </button>
+                            {editingId !== null && (
+                                <button
+                                    type="button"
+                                    className="peek-secondary"
+                                    onClick={resetForm}
+                                >
+                                    Batal mengubah
+                                </button>
+                            )}
+                        </form>
+                        <form className="peek-form" onSubmit={importQuestions}>
+                            <strong>Import dari Excel</strong>
+                            <a
+                                className="peek-secondary"
+                                href="/admin/kuis/pertanyaan/template"
+                                download
+                            >
+                                Unduh template Excel
+                            </a>
+                            <p className="peek-message">
+                                Baris pertama wajib berisi Pertanyaan dan
+                                Jawaban. Untuk pilihan ganda tambahkan Jenis, A,
+                                B, dan C; isi Jenis dengan Esai atau Pilihan
+                                Ganda, dan Jawaban dengan teks jawaban esai atau
+                                huruf A/B/C.
+                            </p>
+                            <label htmlFor="quiz-import-file">
+                                File Excel (.xlsx, .xls, atau .csv)
+                            </label>
+                            <input
+                                id="quiz-import-file"
+                                type="file"
+                                accept=".xlsx,.xls,.csv"
+                                onChange={(event) =>
+                                    importForm.setData(
+                                        'file',
+                                        event.target.files?.[0] ?? null,
+                                    )
+                                }
+                                required
+                            />
+                            {importForm.errors.file && (
+                                <p role="alert">{importForm.errors.file}</p>
+                            )}
+                            <button
+                                className="peek-primary"
+                                disabled={importForm.processing}
+                            >
+                                {importForm.processing
+                                    ? 'Mengimpor…'
+                                    : 'Import pertanyaan'}
+                            </button>
+                        </form>
+                    </>
+                )}
+            </div>
+            {(message || importMessageText) && (
+                <p className="peek-message" role="status">
+                    {message || importMessageText}
+                </p>
+            )}
+        </section>
+    );
+}
+
+function MusicSettings({
+    tracks,
+    initialMessage,
+}: {
+    tracks: MusicTrack[];
+    initialMessage: string | null;
+}) {
+    const form = useForm<{
+        title: string;
+        artist: string;
+        file: File | null;
+    }>({
+        title: '',
+        artist: '',
+        file: null,
+    });
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [message, setMessage] = useState(initialMessage ?? '');
+
+    function upload(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setMessage('');
+        form.post('/admin/trip-music/tracks', {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                setMessage('Lagu berhasil diunggah.');
+                window.dispatchEvent(new Event('trip-music-playlist-updated'));
+            },
+            onError: (errors: Record<string, string>) =>
+                setMessage(Object.values(errors)[0] ?? 'Lagu gagal diunggah.'),
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Lagu belum diunggah.');
+                return false;
+            },
+        });
+    }
+
+    function remove(track: MusicTrack) {
+        if (!window.confirm(`Hapus lagu "${track.title}" dari playlist?`)) {
+            return;
+        }
+        setMessage('');
+        router.delete(`/admin/trip-music/tracks/${track.id}`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setMessage('Lagu berhasil dihapus.');
+                window.dispatchEvent(new Event('trip-music-playlist-updated'));
+            },
+            onError: () => setMessage('Lagu gagal dihapus.'),
+            onNetworkError: () => {
+                setMessage('Koneksi terputus. Lagu belum dihapus.');
+                return false;
+            },
+        });
+    }
+
+    return (
+        <section className="trip-card peek-settings">
+            <div className="trip-section-heading">
+                <div>
+                    <p className="trip-overline">PEMUTAR MUSIK</p>
+                    <h2>Playlist perjalanan</h2>
+                </div>
+            </div>
+            <p className="peek-message">
+                Lagu di playlist tersedia untuk peserta yang disetujui. Format
+                MP3, M4A, OGG, atau WAV, maksimal 20 MB per lagu.
+            </p>
+            {tracks.length > 0 ? (
+                <ul className="peek-question-list">
+                    {tracks.map((track) => (
+                        <li key={track.id} className="peek-question-row">
+                            <span>
+                                {track.title}
+                                {track.artist && <small>{track.artist}</small>}
+                            </span>
                             <button
                                 type="button"
                                 className="peek-secondary"
-                                onClick={resetForm}
+                                onClick={() => remove(track)}
                             >
-                                Batal mengubah
+                                Hapus
                             </button>
-                        )}
-                    </form>
-                </div>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="peek-message">
+                    Belum ada lagu yang diunggah. Player memakai musik bawaan
+                    sampai lagu ditambahkan.
+                </p>
             )}
+            <form className="peek-form" onSubmit={upload}>
+                <strong>Unggah lagu</strong>
+                <label htmlFor="trip-music-title">Judul lagu (opsional)</label>
+                <input
+                    id="trip-music-title"
+                    value={form.data.title}
+                    onChange={(event) =>
+                        form.setData('title', event.target.value)
+                    }
+                    maxLength={255}
+                />
+                <label htmlFor="trip-music-artist">Penyanyi (opsional)</label>
+                <input
+                    id="trip-music-artist"
+                    value={form.data.artist}
+                    onChange={(event) =>
+                        form.setData('artist', event.target.value)
+                    }
+                    maxLength={255}
+                />
+                <label htmlFor="trip-music-file">File lagu</label>
+                <input
+                    ref={fileInputRef}
+                    id="trip-music-file"
+                    type="file"
+                    accept=".mp3,.m4a,.ogg,.wav,audio/mpeg,audio/mp4,audio/ogg,audio/wav"
+                    onChange={(event) =>
+                        form.setData('file', event.target.files?.[0] ?? null)
+                    }
+                    required
+                />
+                {form.errors.title && <p role="alert">{form.errors.title}</p>}
+                {form.errors.artist && <p role="alert">{form.errors.artist}</p>}
+                {form.errors.file && <p role="alert">{form.errors.file}</p>}
+                <button className="peek-primary" disabled={form.processing}>
+                    {form.processing ? 'Mengunggah…' : 'Unggah lagu'}
+                </button>
+            </form>
             {message && (
                 <p className="peek-message" role="status">
                     {message}
@@ -915,12 +1287,22 @@ export default function Dashboard({
     trip,
     peekQuestions,
     quizQuestions,
+    quizDailyQuestionCount,
+    quizMinimumActiveQuestions,
+    quizImportMessage,
+    musicTracks,
+    musicMessage,
     quizLeaderboard,
     peekCelebration,
 }: {
     trip: Trip | null;
     peekQuestions: PeekQuestion[];
     quizQuestions: QuizQuestion[];
+    quizDailyQuestionCount: number;
+    quizMinimumActiveQuestions: number;
+    quizImportMessage: string | null;
+    musicTracks: MusicTrack[];
+    musicMessage: string | null;
     quizLeaderboard: LeaderboardEntry[];
     peekCelebration: boolean;
 }) {
@@ -1196,7 +1578,18 @@ export default function Dashboard({
                                 <TripNameSettings trip={trip} />
                                 <TripDateSettings trip={trip} />
                                 <PeekSettings questions={peekQuestions} />
-                                <QuizSettings questions={quizQuestions} />
+                                <QuizSettings
+                                    questions={quizQuestions}
+                                    importMessage={quizImportMessage}
+                                    dailyQuestionCount={quizDailyQuestionCount}
+                                    minimumActiveQuestions={
+                                        quizMinimumActiveQuestions
+                                    }
+                                />
+                                <MusicSettings
+                                    tracks={musicTracks}
+                                    initialMessage={musicMessage}
+                                />
                             </>
                         )}
 
