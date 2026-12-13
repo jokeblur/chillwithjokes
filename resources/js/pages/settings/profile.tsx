@@ -45,14 +45,6 @@ export default function Profile({ hasTrip }: Props) {
                             <strong>cerita selamanya.</strong>
                         </span>
                     </div>
-                    <Link
-                        href={logout()}
-                        as="button"
-                        className="trip-logout"
-                        onClick={() => router.flushAll()}
-                    >
-                        <LogOut size={18} /> Keluar
-                    </Link>
                 </div>
             </aside>
             <main className="trip-main">
@@ -157,6 +149,28 @@ export default function Profile({ hasTrip }: Props) {
                                 </>
                             )}
                         </Form>
+                    </section>
+                    <section
+                        className="account-card account-profile-card"
+                        aria-labelledby="logout-title"
+                    >
+                        <div className="account-card-heading">
+                            <span className="account-avatar">
+                                <LogOut size={20} />
+                            </span>
+                            <div>
+                                <h2 id="logout-title">Keluar dari akun</h2>
+                                <p>Akhiri sesi akunmu di perangkat ini.</p>
+                            </div>
+                        </div>
+                        <Link
+                            href={logout()}
+                            as="button"
+                            className="account-submit"
+                            onClick={() => router.flushAll()}
+                        >
+                            <LogOut size={18} /> Keluar
+                        </Link>
                     </section>
                     <section className="account-card account-profile-card">
                         <DeleteUser />

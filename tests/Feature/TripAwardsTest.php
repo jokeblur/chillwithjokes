@@ -10,6 +10,7 @@ use Database\Seeders\PackingSeeder;
 use Database\Seeders\TripSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -88,6 +89,37 @@ class TripAwardsTest extends TestCase
         $day->activities()->create(['name' => 'Berangkat pulang', 'start_time' => '10:00', 'sort_order' => 100, 'status' => 'belum']);
         app(TripAwards::class)->publishIfDue($trip);
         $this->assertDatabaseCount('trip_award_announcements', 0);
+    }
+
+    public function test_signed_certificate_link_is_public_and_protected_from_tampering(): void
+    {
+        $trip = Trip::firstOrFail();
+        $trip->participants()->create(['name' => 'Peserta Story']);
+        $trip->days()->where('day_number', 4)->firstOrFail()->activities()
+            ->where('name', 'Berangkat pulang')->update(['start_time' => '09:00']);
+        $this->travelTo(CarbonImmutable::parse('2027-01-04 09:00', 'Asia/Jakarta'));
+        app(TripAwards::class)->publishIfDue($trip);
+        $certificate = DB::table('trip_award_certificates')->firstOrFail();
+        $shareUrl = URL::signedRoute('awards.certificate.share', ['id' => $certificate->id]);
+
+        $this->actingAs(User::factory()->create())->get(route('awards.certificate', $certificate->id))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('certificate.name', 'Peserta Story')
+                ->where('certificate.shareUrl', $shareUrl)
+                ->etc());
+        auth()->logout();
+
+        $this->get($shareUrl)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('certificate.name', 'Peserta Story')
+            ->etc());
+        $this->get(route('awards.certificate.share', ['id' => $certificate->id]))
+            ->assertForbidden();
+        $tamperedUrl = str_replace(
+            "/{$certificate->id}/bagikan?",
+            '/'.($certificate->id + 1).'/bagikan?',
+            $shareUrl,
+        );
+        $this->get($tamperedUrl)->assertForbidden();
     }
 
     public function test_personal_packing_and_account_linking_are_scoped_and_approved(): void

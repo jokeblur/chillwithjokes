@@ -1,17 +1,25 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
+    Car,
     ChevronLeft,
     ChevronRight,
     Download,
+    Fish,
+    Flame,
     Heart,
     Images,
     LogOut,
     MessageCircle,
+    Mountain,
     Plus,
     Send,
+    Sun,
     TentTree,
     Trash2,
+    Umbrella,
     X,
+    Waves,
+    Wheat,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -45,6 +53,11 @@ type Photos = {
     last_page: number;
     prev_page_url: string | null;
     next_page_url: string | null;
+};
+type GalleryStats = {
+    posts: number;
+    registeredParticipants: number;
+    activeUsers: number;
 };
 type Comment = {
     id: number;
@@ -184,10 +197,14 @@ async function requestJson<T>(
 
 function UploadForm({
     days,
+    initialPhotos,
+    onChoosePhotos,
     close,
     onSaved,
 }: {
     days: Day[];
+    initialPhotos: File[];
+    onChoosePhotos: () => void;
     close: () => void;
     onSaved: () => void;
 }) {
@@ -195,16 +212,20 @@ function UploadForm({
         photos: File[];
         trip_day_id: string;
         caption: string;
-    }>({ photos: [], trip_day_id: '', caption: '' });
+    }>({ photos: initialPhotos, trip_day_id: '', caption: '' });
     const [message, setMessage] = useState('');
     const [compressionStatus, setCompressionStatus] = useState('');
     const [compressing, setCompressing] = useState(false);
+    const [photosReady, setPhotosReady] = useState(false);
     const [previews, setPreviews] = useState<string[]>([]);
     useEffect(() => {
         const urls = form.data.photos.map((file) => URL.createObjectURL(file));
         setPreviews(urls);
         return () => urls.forEach((url) => URL.revokeObjectURL(url));
     }, [form.data.photos]);
+    useEffect(() => {
+        void preparePhotos(initialPhotos);
+    }, [initialPhotos]);
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setMessage('');
@@ -236,6 +257,7 @@ function UploadForm({
     async function preparePhotos(selected: File[]) {
         setMessage('');
         setCompressionStatus('');
+        setPhotosReady(false);
         form.setData('photos', []);
 
         if (selected.length > 10) {
@@ -262,6 +284,7 @@ function UploadForm({
             }
 
             form.setData('photos', prepared);
+            setPhotosReady(true);
             setCompressionStatus(
                 compressedCount > 0
                     ? `${compressedCount} foto dikompres ke WebP kualitas tinggi; resolusi tetap.`
@@ -282,10 +305,6 @@ function UploadForm({
     return (
         <section className="trip-card gallery-composer">
             <div className="gallery-composer-heading">
-                <div>
-                    <p className="trip-overline">BAGIKAN MOMEN</p>
-                    <h2>Buat postingan</h2>
-                </div>
                 <button
                     type="button"
                     className="gallery-icon"
@@ -295,30 +314,7 @@ function UploadForm({
                     <X size={20} />
                 </button>
             </div>
-            <p>
-                Foto dan nama pengunggah dapat dilihat semua orang. Pastikan
-                punya izin membagikannya; foto dapat menyertakan metadata
-                lokasi.
-            </p>
             <form className="packing-form" onSubmit={submit}>
-                <label htmlFor="gallery-photo">
-                    Pilih 1–10 foto (JPG, PNG, WebP; maks. 5 MB per foto). Foto
-                    besar dikompres otomatis tanpa mengubah resolusi.
-                </label>
-                <input
-                    id="gallery-photo"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={compressing || form.processing}
-                    onChange={(event) => {
-                        void preparePhotos(
-                            Array.from(event.target.files ?? []),
-                        );
-                        event.target.value = '';
-                    }}
-                />
-                {compressionStatus && <p role="status">{compressionStatus}</p>}
                 {previews.length > 0 && (
                     <div className="gallery-preview-list">
                         {previews.map((url, index) => (
@@ -346,6 +342,29 @@ function UploadForm({
                         ))}
                     </div>
                 )}
+                <button
+                    type="button"
+                    className="rundown-secondary"
+                    onClick={onChoosePhotos}
+                    disabled={compressing || form.processing}
+                >
+                    Pilih ulang foto
+                </button>
+                {compressionStatus && (
+                    <p className="gallery-compression-status" role="status">
+                        {compressionStatus}
+                    </p>
+                )}
+                <label htmlFor="gallery-caption">Caption (opsional)</label>
+                <textarea
+                    id="gallery-caption"
+                    maxLength={500}
+                    placeholder="Ceritakan momen ini..."
+                    value={form.data.caption}
+                    onChange={(event) =>
+                        form.setData('caption', event.target.value)
+                    }
+                />
                 <label htmlFor="gallery-day">Hari perjalanan</label>
                 <select
                     id="gallery-day"
@@ -362,16 +381,6 @@ function UploadForm({
                         </option>
                     ))}
                 </select>
-                <label htmlFor="gallery-caption">Caption (opsional)</label>
-                <textarea
-                    id="gallery-caption"
-                    maxLength={500}
-                    placeholder="Ceritakan momen ini..."
-                    value={form.data.caption}
-                    onChange={(event) =>
-                        form.setData('caption', event.target.value)
-                    }
-                />
                 {Object.entries(form.errors).map(([field, error]) => (
                     <p role="alert" key={field}>
                         {error}
@@ -381,7 +390,7 @@ function UploadForm({
                 <button
                     type="submit"
                     className="rundown-primary"
-                    disabled={form.processing || compressing}
+                    disabled={form.processing || compressing || !photosReady}
                 >
                     <Send size={16} />{' '}
                     {compressing
@@ -733,6 +742,7 @@ function PostCard({
 export default function Gallery({
     days,
     photos,
+    stats,
     selectedDay,
     canUpload,
     isAdmin,
@@ -740,6 +750,7 @@ export default function Gallery({
 }: {
     days: Day[];
     photos: Photos;
+    stats: GalleryStats;
     selectedDay: number | null;
     canUpload: boolean;
     isAdmin: boolean;
@@ -748,6 +759,9 @@ export default function Gallery({
     const { auth, errors } = usePage().props;
     const [message, setMessage] = useState('');
     const [showForm, setShowForm] = useState(false);
+    const [initialPhotos, setInitialPhotos] = useState<File[]>([]);
+    const photoPicker = useRef<HTMLInputElement>(null);
+    const uploadDialog = useRef<HTMLDialogElement>(null);
     const [selectedPost, setSelectedPost] = useState<Post | null>(null);
     const [detailOpen, setDetailOpen] = useState(false);
     const detailDialog = useRef<HTMLDialogElement>(null);
@@ -764,6 +778,17 @@ export default function Gallery({
             dialog.close();
         }
     }, [detailOpen]);
+
+    useEffect(() => {
+        const dialog = uploadDialog.current;
+        if (!dialog) return;
+
+        if (showForm) {
+            if (!dialog.open) dialog.showModal();
+        } else if (dialog.open) {
+            dialog.close();
+        }
+    }, [showForm]);
 
     function remove(post: Post) {
         if (
@@ -832,10 +857,6 @@ export default function Gallery({
                     <div className="trip-mobile-logo">
                         <TripLogo />
                     </div>
-                    <div className="trip-topbar-greeting">
-                        <span>{tripBrand} 2027</span>
-                        <strong>Kenangan perjalanan kita</strong>
-                    </div>
                     <Link
                         href={auth.user ? profile() : login()}
                         className="trip-profile"
@@ -852,26 +873,85 @@ export default function Gallery({
                     </Link>
                 </header>
                 <div className="trip-content rundown-content gallery-content">
-                    <section className="rundown-intro">
-                        <div>
-                            <p className="trip-overline">CERITA DALAM GAMBAR</p>
-                            <h1>
-                                Galeri perjalanan<span>.</span>
-                            </h1>
-                            <p>Bagikan momen dan cerita perjalanan kita.</p>
+                    <section
+                        className="gallery-profile"
+                        aria-label="Profil galeri perjalanan"
+                    >
+                        <div className="gallery-profile-avatar">
+                            <img src="/family-gathering-logo.png" alt="" />
                         </div>
-                        {canUpload ? (
-                            <button
-                                type="button"
-                                className="rundown-primary"
-                                onClick={() => setShowForm(!showForm)}
+                        <div className="gallery-profile-body">
+                            <div className="gallery-profile-heading">
+                                <div>
+                                    <h1>{auth.user?.name ?? tripBrand}</h1>
+                                    <p className="gallery-profile-role">
+                                        {auth.user
+                                            ? auth.user.role === 'admin'
+                                                ? 'Admin'
+                                                : 'Peserta'
+                                            : 'Galeri perjalanan'}
+                                    </p>
+                                </div>
+                            </div>
+                            <div
+                                className="gallery-profile-stats"
+                                aria-label="Statistik galeri"
                             >
-                                <Plus size={17} /> Buat postingan
-                            </button>
-                        ) : (
-                            <Images size={30} />
-                        )}
+                                <div>
+                                    <strong>
+                                        {stats.posts.toLocaleString('id-ID')}
+                                    </strong>
+                                    <span>Postingan</span>
+                                </div>
+                                <div>
+                                    <strong>
+                                        {stats.registeredParticipants.toLocaleString(
+                                            'id-ID',
+                                        )}
+                                    </strong>
+                                    <span>Peserta terdaftar</span>
+                                </div>
+                                <div>
+                                    <strong>
+                                        {stats.activeUsers.toLocaleString(
+                                            'id-ID',
+                                        )}
+                                    </strong>
+                                    <span>Akun aktif</span>
+                                </div>
+                            </div>
+                        </div>
                     </section>
+                    {canUpload && (
+                        <input
+                            ref={photoPicker}
+                            className="gallery-photo-picker"
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            aria-label="Pilih foto untuk postingan galeri"
+                            onChange={(event) => {
+                                const files = Array.from(
+                                    event.currentTarget.files ?? [],
+                                );
+                                event.currentTarget.value = '';
+                                if (files.length === 0) return;
+                                setInitialPhotos(files);
+                                setShowForm(true);
+                            }}
+                        />
+                    )}
+                    {canUpload && !showForm && (
+                        <button
+                            type="button"
+                            className="gallery-post-fab"
+                            aria-label="Posting foto"
+                            title="Posting foto"
+                            onClick={() => photoPicker.current?.click()}
+                        >
+                            <Plus size={26} aria-hidden="true" />
+                        </button>
+                    )}
                     {!canUpload && (
                         <p className="rundown-readonly">
                             {auth.user ? (
@@ -890,69 +970,119 @@ export default function Gallery({
                             )}
                         </p>
                     )}
-                    {drive && (
-                        <section className="trip-card gallery-drive">
-                            <strong>Google Drive</strong>
-                            <p>
-                                {drive.connected
-                                    ? 'Terhubung. Unggahan baru disimpan di Drive; postingan yang dihapus tetap di Drive.'
-                                    : 'Belum terhubung. Unggahan masih disimpan di server aplikasi.'}
-                            </p>
-                            {!drive.configured && (
-                                <p>
-                                    Lengkapi konfigurasi Google Drive di server
-                                    terlebih dahulu.
-                                </p>
-                            )}
-                            {errors.drive && (
-                                <p role="alert" className="gallery-error">
-                                    {errors.drive}
-                                </p>
-                            )}
-                            {drive.configured && (
-                                <a
-                                    className="rundown-secondary"
-                                    href="/admin/google-drive/connect"
-                                >
-                                    {drive.connected
-                                        ? 'Hubungkan ulang'
-                                        : 'Hubungkan Google Drive'}
-                                </a>
-                            )}
-                        </section>
-                    )}
                     {showForm && canUpload && (
-                        <UploadForm
-                            days={days}
-                            close={() => setShowForm(false)}
-                            onSaved={() => {
+                        <dialog
+                            ref={uploadDialog}
+                            className="gallery-lightbox gallery-upload-lightbox"
+                            aria-label="Detail postingan galeri"
+                            onClose={() => {
                                 setShowForm(false);
-                                setMessage('Postingan berhasil dibagikan.');
+                                setInitialPhotos([]);
                             }}
-                        />
+                            onClick={(event) => {
+                                if (event.target === event.currentTarget) {
+                                    uploadDialog.current?.close();
+                                }
+                            }}
+                        >
+                            <div className="gallery-dialog">
+                                <UploadForm
+                                    days={days}
+                                    initialPhotos={initialPhotos}
+                                    onChoosePhotos={() =>
+                                        photoPicker.current?.click()
+                                    }
+                                    close={() => uploadDialog.current?.close()}
+                                    onSaved={() => {
+                                        setShowForm(false);
+                                        setInitialPhotos([]);
+                                        setMessage(
+                                            'Postingan berhasil dibagikan.',
+                                        );
+                                    }}
+                                />
+                            </div>
+                        </dialog>
                     )}
                     <nav className="gallery-filters" aria-label="Filter hari">
                         <Link
                             href="/galeri"
+                            className={`gallery-day-filter ${selectedDay === null ? 'active' : ''}`}
                             aria-current={
                                 selectedDay === null ? 'page' : undefined
                             }
-                            className={selectedDay === null ? 'active' : ''}
                         >
-                            Semua
+                            <span className="gallery-day-circle">
+                                <Images size={24} aria-hidden="true" />
+                            </span>
+                            <span className="gallery-day-label">Semua</span>
                         </Link>
                         {days.map((day) => (
                             <Link
                                 key={day.id}
                                 href={`/galeri?day=${day.id}`}
+                                className={`gallery-day-filter ${selectedDay === day.id ? 'active' : ''}`}
                                 aria-current={
                                     selectedDay === day.id ? 'page' : undefined
                                 }
-                                className={
-                                    selectedDay === day.id ? 'active' : ''
-                                }
                             >
-                                {day.label}
+                                <span className="gallery-day-circle">
+                                    {day.number === 0 ? (
+                                        <TentTree
+                                            size={22}
+                                            aria-hidden="true"
+                                        />
+                                    ) : day.number === 1 ? (
+                                        <span className="gallery-day-icons">
+                                            <Umbrella
+                                                size={18}
+                                                aria-hidden="true"
+                                            />
+                                            <Waves
+                                                size={20}
+                                                aria-hidden="true"
+                                            />
+                                        </span>
+                                    ) : day.number === 2 ? (
+                                        <span className="gallery-day-icons">
+                                            <Wheat
+                                                size={15}
+                                                aria-hidden="true"
+                                            />
+                                            <Flame
+                                                size={15}
+                                                aria-hidden="true"
+                                            />
+                                            <Fish
+                                                size={15}
+                                                aria-hidden="true"
+                                            />
+                                        </span>
+                                    ) : day.number === 3 ? (
+                                        <span className="gallery-day-icons">
+                                            <Car size={19} aria-hidden="true" />
+                                            <Mountain
+                                                size={20}
+                                                aria-hidden="true"
+                                            />
+                                        </span>
+                                    ) : day.number === 4 ? (
+                                        <span className="gallery-day-icons">
+                                            <Mountain
+                                                size={19}
+                                                aria-hidden="true"
+                                            />
+                                            <Sun size={17} aria-hidden="true" />
+                                        </span>
+                                    ) : (
+                                        <span>{day.number}</span>
+                                    )}
+                                </span>
+                                <span className="gallery-day-label">
+                                    {day.number === 0
+                                        ? 'Persiapan'
+                                        : `Hari ${day.number}`}
+                                </span>
                             </Link>
                         ))}
                     </nav>
@@ -1068,6 +1198,37 @@ export default function Gallery({
                                 <span>Berikutnya</span>
                             )}
                         </nav>
+                    )}
+                    {drive && (
+                        <section className="trip-card gallery-drive">
+                            <strong>Google Drive</strong>
+                            <p>
+                                {drive.connected
+                                    ? 'Terhubung. Unggahan baru disimpan di Drive; postingan yang dihapus tetap di Drive.'
+                                    : 'Belum terhubung. Unggahan masih disimpan di server aplikasi.'}
+                            </p>
+                            {!drive.configured && (
+                                <p>
+                                    Lengkapi konfigurasi Google Drive di server
+                                    terlebih dahulu.
+                                </p>
+                            )}
+                            {errors.drive && (
+                                <p role="alert" className="gallery-error">
+                                    {errors.drive}
+                                </p>
+                            )}
+                            {drive.configured && (
+                                <a
+                                    className="rundown-secondary"
+                                    href="/admin/google-drive/connect"
+                                >
+                                    {drive.connected
+                                        ? 'Hubungkan ulang'
+                                        : 'Hubungkan Google Drive'}
+                                </a>
+                            )}
+                        </section>
                     )}
                 </div>
             </main>

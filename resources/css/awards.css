@@ -73,6 +73,43 @@
 .certificate-actions {
     margin-bottom: 24px;
 }
+.certificate-share {
+    width: min(100%, 900px);
+    margin: 0 auto 24px;
+    padding: 18px 22px;
+    border: 1px solid #d8c99e;
+    border-radius: 12px;
+    background: #fffdf7;
+}
+.certificate-share h2 {
+    margin: 0;
+    color: #244b38;
+    font-size: 17px;
+    font-weight: 800;
+}
+.certificate-share p {
+    margin: 5px 0 12px;
+    color: #65796b;
+    font-size: 13px;
+}
+.certificate-share-link {
+    display: flex;
+    gap: 10px;
+}
+.certificate-share-link input {
+    min-width: 0;
+    flex: 1;
+    padding: 10px 12px;
+    border: 1px solid #d8ded7;
+    border-radius: 8px;
+    color: #40594a;
+    background: white;
+    font-size: 12px;
+}
+.certificate-share-status {
+    min-height: 18px;
+    margin-bottom: 0 !important;
+}
 .certificate {
     position: relative;
     isolation: isolate;
@@ -292,6 +329,9 @@
     .certificate-actions {
         display: none;
     }
+    .certificate-share {
+        display: none;
+    }
     .certificate {
         width: 100%;
         min-height: 0;
@@ -327,6 +367,9 @@
     .certificate {
         min-height: 590px;
         padding: 46px 30px 32px;
+    }
+    .certificate-share-link {
+        flex-direction: column;
     }
     .certificate-corner {
         width: 19px;

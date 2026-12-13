@@ -8,6 +8,7 @@ use App\Services\TripAwards;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -32,6 +33,16 @@ class TripAwardsController extends Controller
 
     public function certificate(int $id): Response
     {
+        return $this->renderCertificate($id);
+    }
+
+    public function sharedCertificate(int $id): Response
+    {
+        return $this->renderCertificate($id);
+    }
+
+    private function renderCertificate(int $id): Response
+    {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         $certificate = DB::table('trip_award_certificates')->join('trip_award_announcements', 'trip_award_announcements.id', '=', 'trip_award_certificates.announcement_id')
             ->where('trip_award_announcements.trip_id', $trip->id)->where('trip_award_certificates.id', $id)
@@ -44,6 +55,7 @@ class TripAwardsController extends Controller
             'tripName' => $trip->name,
             'startDate' => $certificate->start_date,
             'endDate' => $certificate->end_date,
+            'shareUrl' => URL::signedRoute('awards.certificate.share', ['id' => $certificate->id]),
         ]]);
     }
 

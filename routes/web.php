@@ -29,6 +29,8 @@ Route::get('galeri', [GalleryController::class, 'index'])->name('gallery.index')
 Route::get('galeri/{gallery}/foto', [GalleryController::class, 'file'])->name('gallery.file');
 Route::get('galeri/{gallery}/foto/{image}', [GalleryController::class, 'image'])->name('gallery.image');
 Route::get('galeri/{gallery}/komentar', [GalleryInteractionController::class, 'comments'])->name('gallery.comments');
+Route::get('penghargaan/sertifikat/{id}/bagikan', [TripAwardsController::class, 'sharedCertificate'])
+    ->whereNumber('id')->middleware('signed')->name('awards.certificate.share');
 Route::middleware('throttle:30,1')->group(function () {
     Route::post('galeri/{gallery}/like', [GalleryInteractionController::class, 'toggleLike'])->name('gallery.like');
     Route::post('galeri/{gallery}/komentar', [GalleryInteractionController::class, 'storeComment'])->name('gallery.comments.store');

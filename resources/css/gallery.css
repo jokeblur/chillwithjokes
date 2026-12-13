@@ -1,8 +1,110 @@
 .gallery-content {
     max-width: 760px;
 }
+.gallery-profile {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+    margin: 30px 0 24px;
+}
+.gallery-profile-avatar {
+    width: 104px;
+    height: 104px;
+    padding: 4px;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    background:
+        linear-gradient(#fffefa, #fffefa) padding-box,
+        linear-gradient(135deg, #d9a14e, #64866d, #d9a14e) border-box;
+}
+.gallery-profile-avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    border-radius: 50%;
+    background: #edf2eb;
+    object-fit: contain;
+}
+.gallery-profile-body {
+    min-width: 0;
+}
+.gallery-profile-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.gallery-profile-role {
+    margin: 4px 0 0;
+    color: #788477;
+    font-size: 11px;
+    font-weight: 700;
+}
+.gallery-profile-heading h1 {
+    margin: 0;
+    color: #263d32;
+    font-size: clamp(17px, 2.5vw, 22px);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+}
+.gallery-profile-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.gallery-profile-stats > div {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    text-align: center;
+}
+.gallery-profile-stats strong {
+    color: #263d32;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.1;
+}
+.gallery-profile-stats span {
+    color: #65796b;
+    font-size: 11px;
+    line-height: 1.3;
+}
+.gallery-photo-picker {
+    display: none;
+}
+.gallery-post-fab {
+    position: fixed;
+    z-index: 11;
+    right: 28px;
+    bottom: 24px;
+    display: grid;
+    width: 58px;
+    height: 58px;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    color: #fff;
+    background: #285d46;
+    box-shadow: 0 8px 24px rgb(22 48 32 / 28%);
+    cursor: pointer;
+    transition:
+        background-color 160ms ease,
+        transform 160ms ease;
+}
+.gallery-post-fab:hover {
+    transform: translateY(-2px);
+    background: #1c4935;
+}
+.gallery-post-fab:focus-visible {
+    outline: 3px solid #d88b41;
+    outline-offset: 3px;
+}
 .gallery-drive {
-    margin-bottom: 1.5rem;
+    margin-top: 1.5rem;
 }
 .gallery-drive p {
     margin: 0.5rem 0;
@@ -21,17 +123,38 @@
     justify-content: space-between;
     align-items: center;
 }
-.gallery-composer-heading h2 {
-    font-size: 1.3rem;
-    margin: 0.25rem 0 0;
-}
-.gallery-composer > p {
-    margin: 0.75rem 0 1rem;
-    color: #71695d;
-    font-size: 0.85rem;
-}
 .gallery-composer textarea {
     min-height: 80px;
+}
+.gallery-composer .packing-form label {
+    display: block;
+    color: #263d32;
+    font-weight: 800;
+}
+.gallery-composer .packing-form textarea,
+.gallery-composer .packing-form select {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    color: #263d32;
+    background: #fff;
+    border: 1px solid #cbd9ce;
+    border-radius: 9px;
+    font: inherit;
+}
+.gallery-composer .packing-form textarea {
+    min-height: 100px;
+}
+.gallery-composer .packing-form textarea::placeholder {
+    color: #788477;
+    opacity: 1;
+}
+.gallery-composer .packing-form select option {
+    color: #263d32;
+    background: #fff;
+}
+.gallery-composer .packing-form .gallery-compression-status {
+    color: #476254;
 }
 .gallery-preview-list {
     display: flex;
@@ -60,25 +183,101 @@
 }
 .gallery-filters {
     display: flex;
-    gap: 0.5rem;
+    gap: 15px;
     overflow-x: auto;
-    margin: 1.25rem 0;
-    padding-bottom: 0.4rem;
+    margin: 20px 0;
+    padding: 4px 2px 10px;
 }
-.gallery-filters a {
-    white-space: nowrap;
-    border: 1px solid #e6ddd0;
-    background: white;
-    color: #67594b;
-    padding: 0.65rem 1rem;
-    border-radius: 999px;
-    font-size: 0.85rem;
+.gallery-day-filter {
+    display: flex;
+    min-width: 66px;
+    flex: 0 0 66px;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    color: #65796b;
+    font-size: 11px;
     font-weight: 700;
+    text-align: center;
 }
-.gallery-filters a.active {
-    background: #476049;
-    border-color: #476049;
-    color: white;
+.gallery-day-circle {
+    display: grid;
+    width: 60px;
+    height: 60px;
+    place-items: center;
+    border: 2px solid #dfe7dd;
+    border-radius: 50%;
+    color: #476254;
+    background: #fffefa;
+    font-size: 19px;
+    font-weight: 800;
+    transition:
+        border-color 180ms ease,
+        background-color 180ms ease,
+        transform 180ms ease;
+}
+.gallery-day-icons {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+}
+.gallery-day-filter:hover .gallery-day-circle {
+    transform: translateY(-2px);
+}
+.gallery-day-filter.active {
+    color: #285d46;
+}
+.gallery-day-filter.active .gallery-day-circle {
+    border-color: #d29d4b;
+    color: #285d46;
+    background: #edf3e9;
+    box-shadow: 0 0 0 3px rgb(210 157 75 / 16%);
+}
+.gallery-day-label {
+    white-space: nowrap;
+}
+@media (max-width: 640px) {
+    .gallery-profile {
+        grid-template-columns: 76px minmax(0, 1fr);
+        gap: 12px;
+        margin-top: 20px;
+    }
+    @media (max-width: 760px) {
+        .gallery-post-fab {
+            right: 24px;
+            bottom: calc(84px + env(safe-area-inset-bottom));
+        }
+    }
+    .gallery-profile-avatar {
+        width: 76px;
+        height: 76px;
+    }
+    .gallery-profile-avatar img {
+        padding: 5px;
+    }
+    .gallery-profile-heading {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 9px;
+        margin-bottom: 12px;
+    }
+    .gallery-profile-heading h1 {
+        font-size: 17px;
+    }
+    .gallery-profile-stats {
+        gap: 4px;
+    }
+    .gallery-profile-stats strong {
+        font-size: 17px;
+    }
+    .gallery-profile-stats span {
+        font-size: 10px;
+    }
+    .gallery-profile-heading .rundown-primary {
+        min-height: 38px;
+        padding: 8px 11px;
+    }
 }
 .gallery-grid {
     display: grid;
@@ -177,6 +376,9 @@
     overflow: visible;
     border: 0;
     background: transparent;
+}
+.gallery-upload-lightbox {
+    width: min(760px, calc(100vw - 2rem));
 }
 .gallery-lightbox::backdrop {
     background: #17231dcc;

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import { Award } from 'lucide-react';
 import { tripBrand } from '@/components/trip-navigation';
@@ -10,6 +11,7 @@ type Certificate = {
     tripName: string;
     startDate: string;
     endDate: string;
+    shareUrl: string;
 };
 const dateLabel = (value: string) =>
     new Intl.DateTimeFormat('id-ID', {
@@ -24,6 +26,21 @@ export default function CertificatePage({
 }: {
     certificate: Certificate;
 }) {
+    const [shareStatus, setShareStatus] = useState('');
+
+    const copyShareUrl = async () => {
+        try {
+            await navigator.clipboard.writeText(certificate.shareUrl);
+            setShareStatus(
+                'Link disalin. Tambahkan lewat stiker Tautan di Instagram Story.',
+            );
+        } catch {
+            setShareStatus(
+                'Link belum bisa disalin otomatis. Salin link pada kolom di bawah.',
+            );
+        }
+    };
+
     return (
         <div className="trip-dashboard certificate-page">
             <Head title={`Sertifikat ${certificate.name}`} />
@@ -37,6 +54,36 @@ export default function CertificatePage({
                     Cetak / Simpan PDF
                 </button>
             </div>
+            <section
+                className="certificate-share"
+                aria-label="Bagikan sertifikat"
+            >
+                <div>
+                    <h2>Bagikan ke Instagram Story</h2>
+                    <p>
+                        Salin link sertifikat ini, lalu tempelkan melalui stiker
+                        Tautan di Instagram Story.
+                    </p>
+                </div>
+                <div className="certificate-share-link">
+                    <input
+                        aria-label="Link sertifikat untuk Instagram Story"
+                        readOnly
+                        value={certificate.shareUrl}
+                        onFocus={(event) => event.currentTarget.select()}
+                    />
+                    <button
+                        className="awards-button"
+                        type="button"
+                        onClick={copyShareUrl}
+                    >
+                        Salin link
+                    </button>
+                </div>
+                <p className="certificate-share-status" aria-live="polite">
+                    {shareStatus}
+                </p>
+            </section>
             <main className="certificate">
                 <span className="certificate-corner certificate-corner-top-left" />
                 <span className="certificate-corner certificate-corner-top-right" />

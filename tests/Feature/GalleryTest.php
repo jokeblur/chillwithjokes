@@ -83,6 +83,28 @@ class GalleryTest extends TestCase
             ->etc());
     }
 
+    public function test_gallery_profile_counts_posts_and_registered_trip_users_across_day_filters(): void
+    {
+        $trip = Trip::firstOrFail();
+        $activeUser = User::factory()->create(['role' => 'peserta', 'is_approved' => true]);
+        User::factory()->create(['role' => 'peserta', 'is_approved' => true]);
+        $pendingUser = User::factory()->create(['role' => 'peserta', 'is_approved' => false]);
+        $trip->participants()->create(['name' => 'Peserta aktif', 'user_id' => $activeUser->id]);
+        $trip->participants()->create(['name' => 'Menunggu akun', 'user_id' => $pendingUser->id]);
+        $trip->participants()->create(['name' => 'Peserta tanpa akun']);
+        $days = $trip->days()->where('day_number', '>', 0)->orderBy('day_number')->take(2)->get();
+        Gallery::create(['trip_day_id' => $days[0]->id, 'uploader_name' => 'A', 'path' => 'gallery/one.jpg']);
+        Gallery::create(['trip_day_id' => $days[1]->id, 'uploader_name' => 'B', 'path' => 'gallery/two.jpg']);
+
+        $this->get(route('gallery.index', ['day' => $days[0]->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stats.posts', 2)
+                ->where('stats.registeredParticipants', 3)
+                ->where('stats.activeUsers', 2)
+                ->where('selectedDay', $days[0]->id)
+                ->etc());
+    }
+
     public function test_approved_participant_can_upload_without_answering_peek(): void
     {
         $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();

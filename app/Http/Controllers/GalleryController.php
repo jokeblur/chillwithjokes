@@ -32,7 +32,9 @@ class GalleryController extends Controller
         $filter = $request->validate([
             'day' => ['nullable', 'integer', Rule::exists('trip_days', 'id')->where('trip_id', $trip->id)],
         ]);
-        $photos = Gallery::query()->whereHas('tripDay', fn (Builder $query) => $query->where('trip_id', $trip->id))
+        $galleryQuery = Gallery::query()->whereHas('tripDay', fn (Builder $query) => $query->where('trip_id', $trip->id));
+        $postCount = (clone $galleryQuery)->count();
+        $photos = $galleryQuery
             ->when(! empty($filter['day']), fn (Builder $query) => $query->where('trip_day_id', $filter['day']))
             ->with(['tripDay', 'images'])->withCount(['likes', 'comments'])
             ->withExists(['likes as liked' => fn (Builder $query) => $visitor->scopeOwner($query, $request)])
@@ -60,6 +62,11 @@ class GalleryController extends Controller
                 'date' => $day->date->toDateString(),
             ]),
             'photos' => $photos,
+            'stats' => [
+                'posts' => $postCount,
+                'registeredParticipants' => $trip->participants()->count(),
+                'activeUsers' => DB::table('users')->where('is_approved', true)->count(),
+            ],
             'selectedDay' => isset($filter['day']) ? (int) $filter['day'] : null,
             'canUpload' => $user !== null && $user->is_approved && ($user->hasRole('admin') || $user->hasRole('peserta')),
             'isAdmin' => $user !== null && $user->can('manage-trip'),
