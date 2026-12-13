@@ -407,11 +407,24 @@ function TripDateSettings({ trip }: { trip: Trip }) {
                 );
             return;
         }
+        const datesChanged = start !== trip.startDate || end !== trip.endDate;
+        if (
+            datesChanged &&
+            !window.confirm(
+                'Mengubah tanggal akan menghapus sertifikat/pengumuman, skor kuis, catatan hari aktif, dan checklist packing. Jika durasi dipendekkan, kegiatan serta foto di hari yang terpotong (termasuk komentar dan suka) juga akan dihapus permanen. Lanjutkan?',
+            )
+        ) {
+            return;
+        }
         form.transform(() => ({ start_date: start, end_date: end }));
         form.patch('/admin/trip-dates', {
             preserveScroll: true,
             onSuccess: () =>
-                setMessage('Tanggal perjalanan berhasil disimpan.'),
+                setMessage(
+                    datesChanged
+                        ? 'Tanggal disimpan. Sertifikat dan peringkat kuis direset; kegiatan dan foto pada hari yang terpotong dihapus.'
+                        : 'Tanggal perjalanan berhasil disimpan.',
+                ),
             onNetworkError: () => {
                 setMessage('Koneksi terputus. Tanggal belum dapat disimpan.');
                 return false;
@@ -454,6 +467,13 @@ function TripDateSettings({ trip }: { trip: Trip }) {
                         Maksimal 7 hari. Gunakan format DD/MM/YY (tahun
                         2000–2099). Tanggal rundown bergeser mengikuti tanggal
                         mulai; tanggal penginapan dan lomba diatur terpisah.
+                        Mengubah tanggal mereset sertifikat, hasil kuis, catatan
+                        hari aktif, dan checklist packing. Kegiatan serta foto
+                        pada hari yang dipangkas dihapus permanen; konten pada
+                        hari yang tersisa tetap ada dan fotonya masih dapat
+                        dihitung ke sertifikat baru. Sertifikat terbit kembali
+                        setelah kegiatan "Berangkat pulang" memiliki waktu pada
+                        hari terakhir.
                     </p>
                     <form className="peek-form" onSubmit={submit}>
                         <TripDateInput
@@ -913,10 +933,9 @@ function QuizSettings({
                             {dailyQuestionCount} soal acak dipilih khusus untuk
                             setiap peserta setiap hari. Satu soal muncul setiap
                             kali aplikasi dibuka; soal yang belum dijawab akan
-                            tetap menunggu. Jawaban benar bernilai 10 poin.
-                            Soal yang sudah dipakai tidak bisa dihapus agar
-                            riwayat dan skor tetap aman; nonaktifkan soal
-                            tersebut.
+                            tetap menunggu. Jawaban benar bernilai 10 poin. Soal
+                            yang sudah dipakai tidak bisa dihapus agar riwayat
+                            dan skor tetap aman; nonaktifkan soal tersebut.
                         </p>
                         <form className="peek-form" onSubmit={submit}>
                             <strong>

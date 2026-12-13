@@ -558,12 +558,14 @@ function PostCard({
                             href={image}
                             target="_blank"
                             rel="noreferrer"
+                            aria-label={`Buka foto ${index + 1} ukuran asli di tab baru`}
                             key={image}
                         >
                             <img
                                 src={image}
                                 alt={`${post.caption || `Dokumentasi ${post.dayLabel.toLowerCase()}`} — foto ${index + 1}`}
                                 loading="lazy"
+                                decoding="async"
                             />
                         </a>
                     ))}
@@ -874,18 +876,16 @@ export default function Gallery({
                         <p className="rundown-readonly">
                             {auth.user ? (
                                 <>
-                                    Peserta perlu mendapatkan persetujuan admin
-                                    dan menjawab{' '}
-                                    <Link href="/">Intip perjalanan</Link>{' '}
-                                    sebelum mengunggah.
+                                    Akunmu perlu disetujui admin sebelum dapat
+                                    mengunggah foto.
                                 </>
                             ) : (
                                 <>
                                     Galeri terbuka untuk semua. Untuk
                                     mengunggah,{' '}
-                                    <Link href={login()}>masuk</Link> dan jawab{' '}
-                                    <Link href="/">Intip perjalanan</Link>.
-                                    Komentar tamu ditampilkan sebagai “Tamu”.
+                                    <Link href={login()}>masuk</Link> dan tunggu
+                                    persetujuan admin. Komentar tamu ditampilkan
+                                    sebagai “Tamu”.
                                 </>
                             )}
                         </p>
@@ -984,9 +984,19 @@ export default function Gallery({
                                         src={post.images[0]}
                                         alt={`${post.caption || `Dokumentasi ${post.dayLabel.toLowerCase()}`} — foto 1`}
                                         loading="lazy"
+                                        decoding="async"
+                                        className="gallery-thumbnail-image"
+                                        onLoad={(event) =>
+                                            event.currentTarget.classList.add(
+                                                'is-loaded',
+                                            )
+                                        }
                                     />
                                     <span className="gallery-grid-overlay">
                                         Buka postingan
+                                    </span>
+                                    <span className="gallery-grid-watermark">
+                                        {post.uploader}
                                     </span>
                                     {post.images.length > 1 && (
                                         <span

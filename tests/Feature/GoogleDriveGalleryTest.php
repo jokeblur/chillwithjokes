@@ -74,6 +74,28 @@ class GoogleDriveGalleryTest extends TestCase
         $this->assertDatabaseCount('galleries', 0);
     }
 
+    public function test_shortening_trip_dates_deletes_drive_files_from_truncated_days(): void
+    {
+        $drive = Mockery::mock(GoogleDriveGallery::class);
+        $drive->shouldReceive('delete')->once()->with('drive:main');
+        $drive->shouldReceive('delete')->once()->with('drive:extra');
+        $this->app->instance(GoogleDriveGallery::class, $drive);
+
+        $trip = Trip::firstOrFail();
+        $lastDay = $trip->days()->where('day_number', 4)->firstOrFail();
+        $photo = $lastDay->galleries()->create(['uploader_name' => 'Admin', 'path' => 'drive:main']);
+        $photo->images()->create(['path' => 'drive:extra', 'position' => 1]);
+
+        $this->actingAs($this->admin())
+            ->patch(route('admin.trip-dates.update'), [
+                'start_date' => '2027-01-01',
+                'end_date' => '2027-01-02',
+            ])->assertRedirect();
+
+        $this->assertDatabaseMissing('galleries', ['id' => $photo->id]);
+        $this->assertDatabaseCount('gallery_images', 0);
+    }
+
     public function test_oauth_routes_are_admin_only_and_reject_invalid_state(): void
     {
         $this->get(route('admin.google-drive.connect'))->assertRedirect(route('login'));

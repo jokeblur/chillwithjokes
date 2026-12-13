@@ -96,20 +96,32 @@
     background: #eae5da;
     cursor: pointer;
 }
-.gallery-grid-tile img {
+.gallery-thumbnail-image {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform 180ms ease;
+    filter: blur(12px);
+    opacity: 0.75;
+    transform: scale(1.08);
+    transition:
+        filter 260ms ease,
+        opacity 260ms ease,
+        transform 180ms ease;
 }
-.gallery-grid-tile:hover img,
-.gallery-grid-tile:focus-visible img {
+.gallery-thumbnail-image.is-loaded {
+    filter: blur(0);
+    opacity: 1;
+    transform: scale(1);
+}
+.gallery-grid-tile:hover .gallery-thumbnail-image.is-loaded,
+.gallery-grid-tile:focus-visible .gallery-thumbnail-image.is-loaded {
     transform: scale(1.04);
 }
 .gallery-grid-overlay {
     position: absolute;
     inset: 0;
+    z-index: 2;
     display: grid;
     place-items: center;
     color: white;
@@ -119,12 +131,30 @@
     opacity: 0;
     transition: opacity 180ms ease;
 }
+.gallery-grid-watermark {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    padding: 1.25rem 0.5rem 0.45rem;
+    background: linear-gradient(transparent, #111a16c9);
+    color: white;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+}
 .gallery-grid-tile:hover .gallery-grid-overlay,
 .gallery-grid-tile:focus-visible .gallery-grid-overlay {
     opacity: 1;
 }
 .gallery-grid-count {
     position: absolute;
+    z-index: 3;
     top: 8px;
     right: 8px;
     display: inline-flex;
@@ -139,7 +169,7 @@
     pointer-events: none;
 }
 .gallery-lightbox {
-    width: min(700px, calc(100vw - 2rem));
+    width: min(1100px, calc(100vw - 2rem));
     max-width: none;
     max-height: calc(100dvh - 2rem);
     margin: auto;
@@ -234,10 +264,12 @@
 }
 .gallery-carousel {
     position: relative;
-    background: #eae5da;
+    background: #1d2722;
 }
 .gallery-rail {
     display: flex;
+    height: min(72dvh, 900px);
+    align-items: center;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
@@ -247,13 +279,19 @@
 }
 .gallery-rail a {
     flex: 0 0 100%;
+    display: flex;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
     scroll-snap-align: start;
 }
 .gallery-rail img {
     display: block;
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
 }
 .gallery-counter {
     position: absolute;
@@ -393,7 +431,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .gallery-grid-tile img,
+    .gallery-thumbnail-image,
     .gallery-grid-overlay {
         transition: none;
     }

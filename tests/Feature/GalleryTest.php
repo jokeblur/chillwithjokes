@@ -22,7 +22,6 @@ class GalleryTest extends TestCase
         parent::setUp();
         $this->seed(TripSeeder::class);
         Storage::fake('local');
-        $this->addPeekQuestion(Trip::firstOrFail());
     }
 
     private function admin(): User
@@ -84,22 +83,24 @@ class GalleryTest extends TestCase
             ->etc());
     }
 
-    public function test_approved_participant_needs_current_peek_answer_to_upload(): void
+    public function test_approved_participant_can_upload_without_answering_peek(): void
     {
         $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
         $data = ['photo' => UploadedFile::fake()->image('test.png'), 'trip_day_id' => $day->id];
         $unapproved = User::factory()->unverified()->create(['is_approved' => false]);
         $this->actingAs($unapproved)->post(route('gallery.store'), $data)->assertRedirect(route('approval.pending'));
-        $participant = User::factory()->unverified()->create()->fresh();
-        $this->actingAs($participant)->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page->where('canUpload', false)->etc());
-        $this->post(route('gallery.store'), $data)->assertForbidden();
-        $this->post(route('peek.enter'), ['answer' => 'jawaban', 'challenge' => $this->peekChallenge()])->assertRedirect();
-        $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page->where('canUpload', true)->etc());
+        $participant = User::factory()->create(['role' => 'peserta', 'is_approved' => true]);
+        $this->actingAs($participant)->get(route('gallery.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('canUpload', true)->etc());
         $this->post(route('gallery.store'), $data)->assertRedirect(route('gallery.index'));
         Trip::firstOrFail()->increment('peek_version');
-        $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page->where('canUpload', false)->etc());
-        $this->post(route('gallery.store'), ['photo' => UploadedFile::fake()->image('another.png'), 'trip_day_id' => $day->id])->assertForbidden();
-        $this->assertSame(1, Gallery::count());
+        $this->get(route('gallery.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('canUpload', true)->etc());
+        $this->post(route('gallery.store'), [
+            'photo' => UploadedFile::fake()->image('another.png'),
+            'trip_day_id' => $day->id,
+        ])->assertRedirect(route('gallery.index'));
+        $this->assertSame(2, Gallery::count());
     }
 
     public function test_upload_validates_image_size_and_trip_day(): void

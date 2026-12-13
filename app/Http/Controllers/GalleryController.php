@@ -7,8 +7,8 @@ use App\Models\GalleryImage;
 use App\Models\GoogleDriveConnection;
 use App\Models\Trip;
 use App\Services\GalleryVisitor;
+use App\Services\GalleryRemoval;
 use App\Services\GoogleDriveGallery;
-use App\Services\TripPeekAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,7 +26,7 @@ use Throwable;
 
 class GalleryController extends Controller
 {
-    public function index(Request $request, TripPeekAccess $peek, GalleryVisitor $visitor, GoogleDriveGallery $drive): Response
+    public function index(Request $request, GalleryVisitor $visitor, GoogleDriveGallery $drive): Response
     {
         $trip = $this->trip();
         $filter = $request->validate([
@@ -61,7 +61,7 @@ class GalleryController extends Controller
             ]),
             'photos' => $photos,
             'selectedDay' => isset($filter['day']) ? (int) $filter['day'] : null,
-            'canUpload' => $user !== null && $user->is_approved && ($user->hasRole('admin') || ($user->hasRole('peserta') && $peek->granted($request, $trip))),
+            'canUpload' => $user !== null && $user->is_approved && ($user->hasRole('admin') || $user->hasRole('peserta')),
             'isAdmin' => $user !== null && $user->can('manage-trip'),
             'drive' => $user !== null && $user->can('manage-trip') ? [
                 'configured' => $drive->configured(),
@@ -131,11 +131,11 @@ class GalleryController extends Controller
         return $disk->response($path, null, ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'public, max-age=3600']);
     }
 
-    public function store(Request $request, TripPeekAccess $peek): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $trip = $this->trip();
         $user = $request->user();
-        abort_unless($user && ($user->hasRole('admin') || ($user->hasRole('peserta') && $peek->granted($request, $trip))), 403);
+        abort_unless($user && $user->is_approved && ($user->hasRole('admin') || $user->hasRole('peserta')), 403);
         $imageRules = ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:min_width=1,min_height=1,max_width=12000,max_height=12000'];
         $multiple = $request->has('photos');
         $data = $request->validate([
@@ -194,23 +194,11 @@ class GalleryController extends Controller
         return to_route('gallery.index');
     }
 
-    public function destroy(Gallery $gallery): RedirectResponse
+    public function destroy(Gallery $gallery, GalleryRemoval $removal): RedirectResponse
     {
         Gate::authorize('manage-trip');
         $this->ensureCurrentTrip($gallery);
-        DB::transaction(function () use ($gallery) {
-            $photo = Gallery::whereKey($gallery->id)->lockForUpdate()->firstOrFail();
-            $disk = Storage::disk('local');
-            foreach ([$photo->path, ...$photo->images()->pluck('path')->all()] as $path) {
-                if (str_starts_with($path, 'drive:')) {
-                    continue;
-                }
-                if ($disk->exists($path) && ! $disk->delete($path)) {
-                    throw new RuntimeException('Foto gagal dihapus dari penyimpanan.');
-                }
-            }
-            $photo->delete();
-        });
+        $removal->delete($gallery);
 
         return to_route('gallery.index');
     }

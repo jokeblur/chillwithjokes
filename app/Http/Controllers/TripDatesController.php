@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Events\TripDetailsChanged;
+use App\Models\Gallery;
 use App\Models\Trip;
+use App\Services\GalleryRemoval;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -13,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class TripDatesController extends Controller
 {
-    public function __invoke(Request $request): RedirectResponse
+    public function __invoke(Request $request, GalleryRemoval $galleryRemoval): RedirectResponse
     {
         Gate::authorize('manage-trip');
 
@@ -28,20 +30,33 @@ class TripDatesController extends Controller
             throw ValidationException::withMessages(['end_date' => 'Durasi perjalanan maksimal 7 hari.']);
         }
 
-        DB::transaction(function () use ($start, $end, $duration) {
+        DB::transaction(function () use ($start, $end, $duration, $galleryRemoval) {
             $trip = Trip::where('slug', 'trip-awal-tahun-2027')->lockForUpdate()->firstOrFail();
+            $dateChanged = $trip->start_date->toDateString() !== $start->toDateString()
+                || $trip->end_date->toDateString() !== $end->toDateString();
             $days = $trip->days()->orderBy('day_number')->lockForUpdate()->get();
             $removed = $days->filter(fn ($day) => $day->day_number > $duration);
             if ($removed->isNotEmpty()) {
-                $blocked = $trip->days()->where('day_number', '>', $duration)
-                    ->where(fn ($query) => $query->has('activities')->orHas('galleries'))
-                    ->orderBy('day_number')->first();
-                if ($blocked) {
-                    throw ValidationException::withMessages([
-                        'end_date' => "Hari {$blocked->day_number} masih memiliki kegiatan atau foto. Pindahkan atau hapus kegiatan dan hapus foto terlebih dahulu.",
-                    ]);
+                $removedIds = $removed->pluck('id');
+                foreach (Gallery::query()->whereIn('trip_day_id', $removedIds)->get() as $gallery) {
+                    $galleryRemoval->delete($gallery, deleteDriveFiles: true);
                 }
                 $trip->days()->where('day_number', '>', $duration)->delete();
+            }
+
+            if ($dateChanged) {
+                DB::table('trip_award_announcements')->where('trip_id', $trip->id)->delete();
+                DB::table('trip_active_days')->where('trip_id', $trip->id)->delete();
+                DB::table('personal_packing_checks')
+                    ->whereIn('packing_item_id', DB::table('packing_items')
+                        ->join('packing_categories', 'packing_categories.id', '=', 'packing_items.packing_category_id')
+                        ->where('packing_categories.trip_id', $trip->id)
+                        ->select('packing_items.id'))
+                    ->delete();
+
+                DB::table('trip_quiz_attempts')->where('trip_id', $trip->id)->delete();
+                DB::table('trip_quiz_user_daily_questions')->where('trip_id', $trip->id)->delete();
+                DB::table('trip_quiz_daily_questions')->where('trip_id', $trip->id)->delete();
             }
 
             $remaining = $days->filter(fn ($day) => $day->day_number <= $duration);

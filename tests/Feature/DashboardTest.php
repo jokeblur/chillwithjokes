@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\TripSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -226,9 +227,10 @@ class DashboardTest extends TestCase
         $this->assertSame('2027-01-01', Trip::firstOrFail()->start_date->toDateString());
     }
 
-    public function test_shortening_protects_activities_and_gallery_and_does_not_restore_removed_days_on_seed(): void
+    public function test_shortening_removes_activities_and_gallery_from_truncated_days(): void
     {
         $this->seed(TripSeeder::class);
+        Storage::fake('local');
         $trip = Trip::firstOrFail();
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin);
@@ -237,16 +239,19 @@ class DashboardTest extends TestCase
             $trip->days()->create(['day_number' => $number, 'date' => "2027-01-0{$number}"]);
         }
         $lastDay = $trip->days()->where('day_number', 8)->firstOrFail();
-        $lastDay->activities()->create(['name' => 'Kegiatan hari terakhir', 'sort_order' => 1, 'status' => 'belum']);
+        $activity = $lastDay->activities()->create(['name' => 'Kegiatan hari terakhir', 'sort_order' => 1, 'status' => 'belum']);
         $dates = ['start_date' => '2027-02-01', 'end_date' => '2027-02-07'];
-        $this->patch(route('admin.trip-dates.update'), $dates)->assertSessionHasErrors('end_date');
-        $this->assertSame('2027-01-01', $trip->fresh()->start_date->toDateString());
-        $lastDay->activities()->delete();
-        $photo = $lastDay->galleries()->create(['uploader_name' => 'Admin', 'path' => 'test.jpg']);
-        $this->patch(route('admin.trip-dates.update'), $dates)->assertSessionHasErrors('end_date');
-        $this->assertDatabaseHas('galleries', ['id' => $photo->id]);
-        $photo->delete();
+        Storage::disk('local')->put('gallery/test.jpg', 'photo');
+        $photo = $lastDay->galleries()->create(['uploader_name' => 'Admin', 'path' => 'gallery/test.jpg']);
+        $comment = $photo->comments()->create(['author_name' => 'Tamu', 'body' => 'Komentar']);
+        $like = $photo->likes()->create(['visitor_hash' => str_repeat('a', 64)]);
+
         $this->patch(route('admin.trip-dates.update'), $dates)->assertRedirect();
+        $this->assertDatabaseMissing('activities', ['id' => $activity->id]);
+        $this->assertDatabaseMissing('galleries', ['id' => $photo->id]);
+        $this->assertDatabaseMissing('gallery_comments', ['id' => $comment->id]);
+        $this->assertDatabaseMissing('gallery_likes', ['id' => $like->id]);
+        Storage::disk('local')->assertMissing('gallery/test.jpg');
         $this->seed(TripSeeder::class);
         $this->assertSame(7, $trip->days()->where('day_number', '>', 0)->count());
         $this->assertSame('2027-02-07', $trip->days()->orderByDesc('day_number')->firstOrFail()->date->toDateString());

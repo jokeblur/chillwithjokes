@@ -113,6 +113,11 @@ class GoogleDriveGallery
         $this->drive(GoogleDriveConnection::findOrFail(1))->files->delete(substr($path, 6));
     }
 
+    public function delete(string $path): void
+    {
+        $this->drive(GoogleDriveConnection::findOrFail(1))->files->delete(substr($path, 6));
+    }
+
     public function download(string $path): ResponseInterface
     {
         $response = $this->drive(GoogleDriveConnection::findOrFail(1))->files->get(substr($path, 6), ['alt' => 'media']);
