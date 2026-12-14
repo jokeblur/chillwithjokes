@@ -335,6 +335,79 @@
 .trip-hero-link:hover {
     background: white;
 }
+.trip-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+.trip-rank-info-trigger {
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+}
+.trip-rank-info-dialog {
+    width: min(680px, calc(100vw - 32px));
+    max-width: min(680px, calc(100vw - 32px));
+    max-height: min(82vh, 760px);
+    overflow-y: auto;
+    border-color: #e7e1d3;
+    border-radius: 20px;
+    background: #fffefa;
+    color: #263d32;
+}
+.trip-rank-info-title {
+    padding-right: 28px;
+    color: #234a36;
+    font-size: 21px;
+    line-height: 1.25;
+}
+.trip-rank-info-intro,
+.trip-rank-info-footer {
+    margin: 0;
+    color: #687567;
+    font-size: 13px;
+    line-height: 1.6;
+}
+.trip-rank-info-list {
+    display: grid;
+    gap: 12px;
+}
+.trip-rank-info-list section {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    padding: 13px;
+    border: 1px solid #eeeae0;
+    border-radius: 13px;
+    background: #fff;
+}
+.trip-rank-info-stars {
+    padding-top: 2px;
+    color: #b2782b;
+    font-size: 14px;
+    white-space: nowrap;
+}
+.trip-rank-info-list h3 {
+    margin: 0 0 4px;
+    color: #263d32;
+    font-size: 14px;
+    line-height: 1.4;
+}
+.trip-rank-info-list p {
+    margin: 0;
+    color: #687567;
+    font-size: 12px;
+    line-height: 1.55;
+}
+.trip-rank-info-note {
+    margin: 0;
+    padding: 0 4px;
+    color: #596c59;
+    font-size: 12px;
+    line-height: 1.55;
+}
 .trip-hero-stamp {
     position: absolute;
     right: 28px;

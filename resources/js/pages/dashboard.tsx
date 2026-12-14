@@ -16,6 +16,7 @@ import {
     Clock3,
     Compass,
     Hotel,
+    Info,
     LogOut,
     MapPin,
     Mountain,
@@ -25,6 +26,13 @@ import {
     UsersRound,
     X,
 } from 'lucide-react';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { dashboard, login, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
 import {
@@ -82,6 +90,106 @@ function formatDate(date: string, options: Intl.DateTimeFormatOptions): string {
         ...options,
         timeZone: 'UTC',
     }).format(new Date(`${date}T00:00:00Z`));
+}
+
+function RankInfoDialog() {
+    return (
+        <Dialog>
+            <DialogTrigger asChild>
+                <button
+                    className="trip-hero-link trip-rank-info-trigger"
+                    type="button"
+                >
+                    <Info size={16} /> Info jabatan &amp; penghargaan
+                </button>
+            </DialogTrigger>
+            <DialogContent className="trip-rank-info-dialog">
+                <DialogTitle className="trip-rank-info-title">
+                    Info Jabatan &amp; Peringkat
+                </DialogTitle>
+                <DialogDescription className="trip-rank-info-intro">
+                    Jabatan dihitung otomatis dari aktivitas peserta di aplikasi
+                    dan dapat berubah sesuai pencapaian.
+                </DialogDescription>
+                <div className="trip-rank-info-list">
+                    <section>
+                        <span className="trip-rank-info-stars">⭐</span>
+                        <div>
+                            <h3>Si Paling Jalan Jalan — 1 bintang</h3>
+                            <p>Jabatan awal setelah peserta mendaftar.</p>
+                        </div>
+                    </section>
+                    <section>
+                        <span className="trip-rank-info-stars">⭐⭐</span>
+                        <div>
+                            <h3>Si Paling Mengerti — 2 bintang</h3>
+                            <p>
+                                Aktif menggunakan aplikasi minimal sekali
+                                sebelum acara dan minimal sekali selama acara.
+                            </p>
+                        </div>
+                    </section>
+                    <section>
+                        <span className="trip-rank-info-stars">⭐⭐⭐</span>
+                        <div>
+                            <h3>Si Paling Aktif — 3 bintang</h3>
+                            <p>
+                                Checklist packing pribadi mencapai minimal 80%
+                                sebelum Hari H, serta aktif menggunakan aplikasi
+                                dalam 24 jam terakhir.
+                            </p>
+                        </div>
+                    </section>
+                    <section>
+                        <span className="trip-rank-info-stars">⭐⭐⭐</span>
+                        <div>
+                            <h3>Si Paling Eksis — 3 bintang</h3>
+                            <p>
+                                Mengunggah minimal 4 foto ke galeri dalam 30
+                                hari terakhir.
+                            </p>
+                        </div>
+                    </section>
+                    <p className="trip-rank-info-note">
+                        Jika syarat Si Paling Aktif dan Si Paling Eksis
+                        terpenuhi bersamaan, kedua gelar akan tampil.
+                    </p>
+                    <section>
+                        <span className="trip-rank-info-stars">⭐⭐⭐⭐</span>
+                        <div>
+                            <h3>Si Paling Jenius — 4 bintang</h3>
+                            <p>
+                                Harus pernah meraih Si Paling Aktif atau Si
+                                Paling Eksis terlebih dahulu. Setelah terbuka,
+                                akses Jenius tetap tersimpan. Gelar diberikan
+                                jika semua 6 soal kuis hari itu dijawab. Kuis
+                                dimulai pada Hari H; gelar dilepas pada hari
+                                berikutnya jika semua soal hari itu tidak
+                                dijawab.
+                            </p>
+                        </div>
+                    </section>
+                    <section>
+                        <span className="trip-rank-info-stars">⭐⭐⭐⭐⭐</span>
+                        <div>
+                            <h3>Panglima Tempur — 5 bintang</h3>
+                            <p>
+                                Aktif minimal 6 dari 7 hari terakhir, checklist
+                                packing pribadi mencapai minimal 80% sebelum
+                                Hari H, dan mengunggah minimal 5 foto ke galeri
+                                dalam 30 hari terakhir. Ini peringkat tertinggi.
+                            </p>
+                        </div>
+                    </section>
+                </div>
+                <p className="trip-rank-info-footer">
+                    Menjawab kuis saja belum cukup untuk membuka Si Paling
+                    Jenius jika belum pernah memperoleh Si Paling Aktif atau Si
+                    Paling Eksis.
+                </p>
+            </DialogContent>
+        </Dialog>
+    );
 }
 
 type PeekQuestion = { id: number; question: string };
@@ -1458,9 +1566,15 @@ export default function Dashboard({
                                     <span>•</span> {trip.durationDays} hari{' '}
                                     {Math.max(trip.durationDays - 1, 0)} malam
                                 </p>
-                                <a className="trip-hero-link" href="#agenda">
-                                    Lihat agenda <ArrowDown size={16} />
-                                </a>
+                                <div className="trip-hero-actions">
+                                    <a
+                                        className="trip-hero-link"
+                                        href="#agenda"
+                                    >
+                                        Lihat agenda <ArrowDown size={16} />
+                                    </a>
+                                    <RankInfoDialog />
+                                </div>
                             </div>
                             <div className="trip-hero-stamp">
                                 <Compass size={23} />
