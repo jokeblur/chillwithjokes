@@ -921,7 +921,7 @@ export default function Gallery({
                                             'id-ID',
                                         )}
                                     </strong>
-                                    <span>Peserta terdaftar</span>
+                                    <span>Peserta</span>
                                 </div>
                                 <div>
                                     <strong>
