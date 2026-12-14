@@ -113,6 +113,15 @@ class UserRankTest extends TestCase
     {
         $trip = Trip::firstOrFail();
         $user = User::factory()->create();
+        $this->addPhotos($user, $trip, 4);
+        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.rank.titles', ['Si Paling Eksis'])
+            ->where('auth.user.rank.stars', 3)->etc());
+        $this->assertDatabaseHas('user_trip_rank_progress', [
+            'user_id' => $user->id,
+            'trip_id' => $trip->id,
+        ]);
+        DB::table('galleries')->where('user_id', $user->id)->delete();
         $questions = $this->addDailyQuiz($user, $trip, 5);
 
         $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
@@ -134,6 +143,23 @@ class UserRankTest extends TestCase
         $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
             ->where('auth.user.rank.titles.0', 'Si Paling Mengerti')
             ->where('auth.user.rank.stars', 2)->etc());
+    }
+
+    public function test_quiz_answers_without_previously_earning_active_or_exis_do_not_grant_jenius(): void
+    {
+        $trip = Trip::firstOrFail();
+        $user = User::factory()->create();
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 10:00', 'Asia/Jakarta'));
+        $this->addDailyQuiz($user, $trip, 6);
+
+        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.rank.titles', ['Si Paling Jalan Jalan'])
+            ->where('auth.user.rank.stars', 1)->etc());
+        $this->assertDatabaseMissing('user_trip_rank_progress', [
+            'user_id' => $user->id,
+            'trip_id' => $trip->id,
+            'jenius_unlocked_at' => null,
+        ]);
     }
 
     public function test_packing_rank_progress_achieved_before_trip_start_is_frozen_after_day_h(): void

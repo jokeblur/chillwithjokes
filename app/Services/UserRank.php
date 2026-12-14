@@ -54,22 +54,18 @@ class UserRank
             ->groupBy('user_id')
             ->get()
             ->keyBy('user_id');
-        $packingReadyUsers = array_fill_keys(
-            DB::table('user_trip_rank_progress')
+        $rankProgress = DB::table('user_trip_rank_progress')
                 ->where('trip_id', $trip->id)
                 ->whereIn('user_id', $userIds)
-                ->whereNotNull('packing_ready_at')
-                ->pluck('user_id')
-                ->map(fn ($id): int => (int) $id)
-                ->all(),
-            true,
-        );
+                ->get(['user_id', 'packing_ready_at', 'jenius_unlocked_at'])
+                ->keyBy('user_id');
         $photoCounts = $this->recentPhotoCounts($userIds, $trip, $now);
         $quizResults = $today >= $tripStart
             ? $this->dailyQuizResults($userIds, $trip, $today)
             : [];
         $recentCutoff = $now->utc()->subHours(24);
         $ranks = [];
+        $jeniusUnlocks = [];
 
         foreach ($userIds as $userId) {
             $activity = $activityRows->get($userId);
@@ -78,12 +74,26 @@ class UserRank
                 : null;
             $isActiveNow = $lastActivity !== null && $lastActivity->greaterThan($recentCutoff);
             $activeDays = $activity === null ? 0 : (int) $activity->active_days;
-            $packingReady = isset($packingReadyUsers[$userId]);
+            $progress = $rankProgress->get($userId);
+            $packingReady = $progress !== null && $progress->packing_ready_at !== null;
+            $jeniusUnlocked = $progress !== null && $progress->jenius_unlocked_at !== null;
             $photoCount = $photoCounts[$userId] ?? 0;
             $quizResult = $quizResults[$userId] ?? null;
             $completedQuiz = $quizResult !== null
                 && $quizResult['assigned_count'] === TripQuiz::DAILY_QUESTION_COUNT
                 && $quizResult['answered_count'] === TripQuiz::DAILY_QUESTION_COUNT;
+            $hasThreeStarTitle = ($packingReady && $isActiveNow) || $photoCount >= 4;
+
+            if ($hasThreeStarTitle && ! $jeniusUnlocked) {
+                $timestamp = $now->utc()->toDateTimeString();
+                $jeniusUnlocks[] = [
+                    'user_id' => $userId,
+                    'trip_id' => $trip->id,
+                    'jenius_unlocked_at' => $timestamp,
+                    'created_at' => $timestamp,
+                    'updated_at' => $timestamp,
+                ];
+            }
 
             if ($activeDays >= 6 && $packingReady && $photoCount >= 5) {
                 $ranks[$userId] = ['titles' => ['Panglima Tempur'], 'stars' => 5];
@@ -91,7 +101,7 @@ class UserRank
                 continue;
             }
 
-            if ($completedQuiz) {
+            if ($completedQuiz && $jeniusUnlocked) {
                 $ranks[$userId] = ['titles' => ['Si Paling Jenius'], 'stars' => 4];
 
                 continue;
@@ -119,6 +129,14 @@ class UserRank
             }
 
             $ranks[$userId] = $this->ordinaryRank();
+        }
+
+        if ($jeniusUnlocks !== []) {
+            DB::table('user_trip_rank_progress')->upsert(
+                $jeniusUnlocks,
+                ['user_id', 'trip_id'],
+                ['jenius_unlocked_at', 'updated_at'],
+            );
         }
 
         return $ranks;
@@ -162,13 +180,18 @@ class UserRank
             return;
         }
 
-        DB::table('user_trip_rank_progress')->insertOrIgnore([
-            'user_id' => $user->id,
-            'trip_id' => $trip->id,
-            'packing_ready_at' => $now->utc()->toDateTimeString(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $timestamp = $now->utc()->toDateTimeString();
+        DB::table('user_trip_rank_progress')->upsert(
+            [[
+                'user_id' => $user->id,
+                'trip_id' => $trip->id,
+                'packing_ready_at' => $timestamp,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]],
+            ['user_id', 'trip_id'],
+            ['packing_ready_at', 'updated_at'],
+        );
     }
 
     /**
