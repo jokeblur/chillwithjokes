@@ -16,6 +16,7 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
+import { UserRankBadge } from '@/components/user-rank-badge';
 import { dashboard, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
 import '../../../css/trip-dashboard.css';
@@ -152,6 +153,9 @@ export default function Participants({
                                       ? 'Peserta'
                                       : 'Masuk'}
                             </small>
+                            {auth.user?.rank && (
+                                <UserRankBadge rank={auth.user.rank} />
+                            )}
                         </span>
                         <ArrowUpRight size={16} />
                     </Link>

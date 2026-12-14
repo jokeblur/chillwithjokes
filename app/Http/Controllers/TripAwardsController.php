@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\PackingItem;
 use App\Models\Trip;
+use App\Models\User;
 use App\Services\TripAwards;
+use App\Services\UserRank;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,10 +62,13 @@ class TripAwardsController extends Controller
         ]]);
     }
 
-    public function packing(Request $request): Response
+    public function packing(Request $request, UserRank $rank): Response
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
-        $checked = DB::table('personal_packing_checks')->where('user_id', $request->user()->id)
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+        $rank->recordPackingProgress($user, CarbonImmutable::now('Asia/Jakarta'));
+        $checked = DB::table('personal_packing_checks')->where('user_id', $user->id)
             ->where('is_checked', true)->pluck('packing_item_id')->all();
         $categories = $trip->packingCategories()->with(['items' => fn ($q) => $q->orderBy('sort_order')->orderBy('id')])
             ->orderBy('sort_order')->orderBy('id')->get()->map(fn ($category) => [
@@ -73,7 +79,7 @@ class TripAwardsController extends Controller
         return Inertia::render('personal-packing', ['categories' => $categories]);
     }
 
-    public function check(Request $request, PackingItem $item): JsonResponse
+    public function check(Request $request, PackingItem $item, UserRank $rank): JsonResponse
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         abort_unless($item->category->trip_id === $trip->id, 404);
@@ -82,6 +88,9 @@ class TripAwardsController extends Controller
             ['packing_item_id' => $item->id, 'user_id' => $request->user()->id],
             ['is_checked' => $data['is_checked'], 'updated_at' => now(), 'created_at' => now()],
         );
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+        $rank->recordPackingProgress($user, CarbonImmutable::now('Asia/Jakarta'));
 
         return response()->json(['message' => 'Packing pribadi disimpan.']);
     }

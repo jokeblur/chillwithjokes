@@ -39,6 +39,10 @@ class TripQuiz
     public function snapshot(Trip $trip, User $user): array
     {
         $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
+        if (! $this->hasStarted($trip, $date)) {
+            return $this->formatState($trip, $user, $date, null, null, null, 0, false, false);
+        }
+
         $assignments = $this->dailyQuestions($trip, $user, $date);
         $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
         $ready = $assignments->count() === self::DAILY_QUESTION_COUNT;
@@ -65,6 +69,10 @@ class TripQuiz
      */
     public function leaderboard(Trip $trip): array
     {
+        if (! $this->hasStarted($trip, CarbonImmutable::now('Asia/Jakarta')->toDateString())) {
+            return [];
+        }
+
         return $this->formatLeaderboard($this->ranking($trip));
     }
 
@@ -77,6 +85,10 @@ class TripQuiz
     public function answer(Trip $trip, User $user, int $questionId, string $answer): array
     {
         $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
+        if (! $this->hasStarted($trip, $date)) {
+            abort(409, 'Kuis belum dimulai sampai hari pertama perjalanan.');
+        }
+
         $assignments = $this->dailyQuestions($trip, $user, $date);
         if ($assignments->count() !== self::DAILY_QUESTION_COUNT) {
             abort(409, 'Kuis hari ini belum tersedia. Admin perlu menambahkan 50 pertanyaan aktif.');
@@ -282,8 +294,11 @@ class TripQuiz
         bool $ready,
         bool $completed,
     ): array {
+        $quizStarted = $this->hasStarted($trip, $date);
         $ranking = $this->ranking($trip);
-        $userRank = $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id);
+        $userRank = $quizStarted
+            ? $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id)
+            : false;
 
         return [
             'date' => $date,
@@ -304,7 +319,7 @@ class TripQuiz
             'completed' => $completed,
             'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
             'myRank' => $userRank === false ? null : $userRank + 1,
-            'leaderboard' => $this->formatLeaderboard($ranking),
+            'leaderboard' => $quizStarted ? $this->formatLeaderboard($ranking) : [],
         ];
     }
 
@@ -381,5 +396,10 @@ class TripQuiz
         }
 
         return hash('sha256', $normalized);
+    }
+
+    private function hasStarted(Trip $trip, string $date): bool
+    {
+        return $date >= $trip->start_date->toDateString();
     }
 }

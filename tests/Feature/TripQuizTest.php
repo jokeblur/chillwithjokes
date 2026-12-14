@@ -24,8 +24,31 @@ class TripQuizTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->travelTo(CarbonImmutable::parse('2026-12-11 12:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 12:00', 'Asia/Jakarta'));
         $this->seed(TripSeeder::class);
+    }
+
+    public function test_daily_quiz_is_unavailable_until_the_first_trip_day(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 23:59', 'Asia/Jakarta'));
+        $trip = Trip::firstOrFail();
+        $questions = $this->addQuestionPool($trip);
+        $player = User::factory()->create();
+
+        $this->actingAs($player)->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('ready', false)
+            ->assertJsonPath('question', null)
+            ->assertJsonPath('completed', false)
+            ->assertJsonPath('leaderboard', []);
+        $this->getJson(route('quiz.leaderboard'))->assertOk()->assertExactJson([]);
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $questions[0]->id,
+            'answer' => 'biru',
+        ])->assertStatus(409);
+
+        $this->assertDatabaseCount('trip_quiz_user_daily_questions', 0);
+        $this->assertDatabaseCount('trip_quiz_attempts', 0);
     }
 
     public function test_each_user_gets_six_stable_daily_questions_without_exposing_answers(): void
@@ -129,7 +152,7 @@ class TripQuizTest extends TestCase
             'question_id' => $firstQuestionId,
             'answer' => 'biru',
         ])->assertOk();
-        $this->travelTo(CarbonImmutable::parse('2026-12-12 08:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 08:00', 'Asia/Jakarta'));
         $secondQuestionId = $this->getJson(route('quiz.state'))->json('question.id');
         $this->postJson(route('quiz.answer'), [
             'question_id' => $secondQuestionId,

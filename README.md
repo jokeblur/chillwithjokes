@@ -58,6 +58,28 @@ memuat orang tanpa akun. Menu **Packing** peserta langsung membuka packing
 pribadi, terpisah dari checklist bersama. Admin dapat membuka packing pribadi
 melalui halaman packing bersama.
 
+### Jabatan dan badge pengguna
+
+Jabatan dihitung otomatis dan tampil di identitas pengguna serta di samping
+nama setiap pengunggah foto di galeri. Jabatan awal adalah **Si Paling Jalan
+Jalan** (1 bintang). **Si Paling Mengerti** (2 bintang) didapat setelah
+pengguna membuka aplikasi sebelum perjalanan dan setidaknya sekali selama
+tanggal acara.
+
+**Si Paling Aktif** (3 bintang) memerlukan packing pribadi minimal 80% sebelum
+hari pertama dan kunjungan aplikasi dalam 24 jam terakhir. Progres packing yang
+mencapai batas itu sebelum hari pertama tetap tercatat setelah acara dimulai.
+**Si Paling Eksis** (3 bintang) memerlukan minimal empat foto dalam 30 hari;
+jika syarat Aktif dan Eksis sama-sama terpenuhi, kedua jabatan tampil.
+
+**Si Paling Jenius** (4 bintang) didapat setelah menjawab keenam soal kuis yang
+ditugaskan pada hari tersebut; jawaban benar tidak diwajibkan. Jabatan ini
+dihitung ulang setiap hari dan hilang sampai semua soal hari baru dijawab.
+Pangkat tertinggi, **Panglima Tempur** (5 bintang), memerlukan aktivitas pada
+minimal enam hari dalam tujuh hari terakhir, packing pribadi 80% sebelum hari
+pertama, dan minimal lima foto dalam 30 hari. Panglima Tempur menggantikan
+jabatan lainnya.
+
 Penilaian: Si Paling Aktif mendapat 1 poin per hari aktif membuka halaman trip,
 1 per barang pribadi yang siap, dan 1 per posting galeri (maksimal 3 posting per
 hari WIB). Si Paling Siap dinilai dari jumlah barang pribadi siap; Si Paling
@@ -163,8 +185,10 @@ setelah peserta salah menjawab. Untuk soal lama bertipe esai yang dibuat sebelum
 fitur ini, admin perlu mengedit dan mengisi ulang jawaban benar karena hash lama
 tidak dapat dikembalikan menjadi teks. Kuis harian memerlukan sedikitnya 50
 pertanyaan aktif. Setiap peserta mendapat enam pertanyaan acak yang disimpan
-khusus untuk akunnya pada hari tersebut. Satu pertanyaan ditampilkan setiap
-kali peserta membuka aplikasi; pertanyaan yang belum dijawab tetap menunggu.
+khusus untuk akunnya pada hari tersebut, mulai tanggal pertama perjalanan.
+Sebelum tanggal tersebut, kuis dan leaderboard belum tersedia. Satu pertanyaan
+ditampilkan setiap kali peserta membuka aplikasi; pertanyaan yang belum
+dijawab tetap menunggu.
 Setiap pertanyaan hanya bisa dijawab sekali, dan jawaban benar bernilai 10 poin.
 
 ## Penyimpanan galeri Google Drive

@@ -1,13 +1,14 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureTripApproved;
 use App\Http\Middleware\EnsureTripViewer;
-use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RememberTripLogin;
 use App\Http\Middleware\TrackTripAwards;
+use App\Http\Middleware\TrackUserActivity;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             HandleAppearance::class,
+            TrackUserActivity::class,
             HandleInertiaRequests::class,
             EnsureActiveAccount::class,
             RememberTripLogin::class,

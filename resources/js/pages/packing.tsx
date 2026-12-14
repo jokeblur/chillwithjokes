@@ -15,6 +15,7 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
+import { UserRankBadge } from '@/components/user-rank-badge';
 import { useTripLive } from '@/hooks/use-trip-live';
 import { dashboard, login, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
@@ -286,6 +287,9 @@ export default function Packing({ trip }: { trip: Trip }) {
                                       ? 'Peserta'
                                       : 'Masuk'}
                             </small>
+                            {auth.user?.rank && (
+                                <UserRankBadge rank={auth.user.rank} />
+                            )}
                         </span>
                     </Link>
                 </header>

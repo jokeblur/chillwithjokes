@@ -58,6 +58,29 @@ class GalleryTest extends TestCase
         $this->assertDatabaseMissing('galleries', ['id' => $photo->id]);
     }
 
+    public function test_gallery_shows_each_uploader_rank_badge_and_counts_individual_photos(): void
+    {
+        $day = Trip::firstOrFail()->days()->where('day_number', '>', 0)->firstOrFail();
+        $user = User::factory()->create();
+        $post = Gallery::create([
+            'trip_day_id' => $day->id,
+            'user_id' => $user->id,
+            'uploader_name' => $user->name,
+            'path' => 'gallery/ranked-main.jpg',
+        ]);
+        foreach (range(1, 3) as $position) {
+            $post->images()->create([
+                'path' => "gallery/ranked-{$position}.jpg",
+                'position' => $position,
+            ]);
+        }
+
+        $this->get(route('gallery.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('photos.data.0.uploaderRank.titles.0', 'Si Paling Eksis')
+            ->where('photos.data.0.uploaderRank.stars', 3)
+            ->etc());
+    }
+
     public function test_gallery_offers_and_filters_the_preparation_day(): void
     {
         $day = Trip::firstOrFail()->days()->where('day_number', 0)->firstOrFail();

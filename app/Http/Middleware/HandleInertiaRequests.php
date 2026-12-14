@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\TripMusicAccess;
+use App\Services\UserRank;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -36,11 +37,16 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user === null ? null : [
+                    ...$user->toArray(),
+                    'rank' => app(UserRank::class)->for($user),
+                ],
             ],
             'canHearTripMusic' => app(TripMusicAccess::class)->canListen($request),
             'realtime' => [

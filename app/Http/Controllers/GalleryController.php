@@ -6,9 +6,11 @@ use App\Models\Gallery;
 use App\Models\GalleryImage;
 use App\Models\GoogleDriveConnection;
 use App\Models\Trip;
-use App\Services\GalleryVisitor;
+use App\Models\User;
 use App\Services\GalleryRemoval;
+use App\Services\GalleryVisitor;
 use App\Services\GoogleDriveGallery;
+use App\Services\UserRank;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,7 +28,7 @@ use Throwable;
 
 class GalleryController extends Controller
 {
-    public function index(Request $request, GalleryVisitor $visitor, GoogleDriveGallery $drive): Response
+    public function index(Request $request, GalleryVisitor $visitor, GoogleDriveGallery $drive, UserRank $rank): Response
     {
         $trip = $this->trip();
         $filter = $request->validate([
@@ -36,9 +38,13 @@ class GalleryController extends Controller
         $postCount = (clone $galleryQuery)->count();
         $photos = $galleryQuery
             ->when(! empty($filter['day']), fn (Builder $query) => $query->where('trip_day_id', $filter['day']))
-            ->with(['tripDay', 'images'])->withCount(['likes', 'comments'])
+            ->with(['tripDay', 'images', 'user'])->withCount(['likes', 'comments'])
             ->withExists(['likes as liked' => fn (Builder $query) => $visitor->scopeOwner($query, $request)])
-            ->latest('id')->paginate(18)->withQueryString()
+            ->latest('id')->paginate(18)->withQueryString();
+        $uploaderRanks = $rank->forUsers(
+            $photos->getCollection()->pluck('user')->filter(fn ($user) => $user instanceof User),
+        );
+        $photos = $photos
             ->through(fn (Gallery $photo) => [
                 'id' => $photo->id,
                 'url' => route('gallery.file', $photo),
@@ -47,6 +53,7 @@ class GalleryController extends Controller
                 'day' => $photo->tripDay->day_number,
                 'dayLabel' => $photo->tripDay->day_number === 0 ? 'Hari Persiapan' : 'Hari '.$photo->tripDay->day_number,
                 'uploader' => $photo->uploader_name,
+                'uploaderRank' => $photo->user_id !== null ? ($uploaderRanks[$photo->user_id] ?? null) : null,
                 'uploadedAt' => $photo->created_at?->toIso8601String(),
                 'likesCount' => $photo->likes_count,
                 'commentsCount' => $photo->comments_count,

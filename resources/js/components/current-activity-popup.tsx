@@ -1,6 +1,12 @@
 import { router } from '@inertiajs/react';
 import { Clock3, MapPin } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+} from 'react';
 import { toast } from 'sonner';
 import {
     Dialog,
@@ -65,6 +71,17 @@ function isQuizAvailable(quiz: QuizState): boolean {
     return quiz.ready && (quiz.question !== null || quiz.completed);
 }
 
+function millisecondsUntilJakartaMidnight(): number {
+    const now = new Date();
+    const jakartaNow = new Date(
+        now.toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }),
+    );
+    const nextMidnight = new Date(jakartaNow);
+    nextMidnight.setHours(24, 0, 0, 0);
+
+    return nextMidnight.getTime() - jakartaNow.getTime() + 250;
+}
+
 export function CurrentActivityPopup() {
     const [activities, setActivities] = useState<CurrentActivity[]>([]);
     const [quiz, setQuiz] = useState<QuizState | null>(null);
@@ -75,6 +92,18 @@ export function CurrentActivityPopup() {
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [open, setOpen] = useState(false);
+    const previousQuizDate = useRef<string | null>(null);
+    const refreshingRank = useRef(false);
+
+    const refreshRank = useCallback(() => {
+        refreshingRank.current = true;
+        router.reload({
+            only: ['auth'],
+            onFinish: () => {
+                refreshingRank.current = false;
+            },
+        });
+    }, []);
 
     const hasUnansweredQuestion =
         quiz?.ready === true && quiz.question !== null && quiz.attempt === null;
@@ -89,8 +118,17 @@ export function CurrentActivityPopup() {
     useEffect(() => {
         let eligible = document.body.dataset.approvedParticipant === '1';
         let request: AbortController | null = null;
+        let midnightTimer: number | null = null;
 
-        async function refresh() {
+        function scheduleMidnightRefresh() {
+            midnightTimer = window.setTimeout(() => {
+                midnightTimer = null;
+                void refresh(false);
+                refreshRank();
+            }, millisecondsUntilJakartaMidnight());
+        }
+
+        async function refresh(refreshRankOnDateChange = true) {
             if (!eligible) {
                 setActivities([]);
                 setQuiz(null);
@@ -98,6 +136,7 @@ export function CurrentActivityPopup() {
                 setOpen(false);
                 return;
             }
+            if (midnightTimer === null) scheduleMidnightRefresh();
             if (document.visibilityState !== 'visible') return;
 
             request?.abort();
@@ -135,6 +174,7 @@ export function CurrentActivityPopup() {
             if (controller.signal.aborted) return;
 
             let shouldOpen = false;
+            let quizDateChanged = false;
             if (activityResult.status === 'fulfilled') {
                 setActivities(activityResult.value);
                 shouldOpen = activityResult.value.length > 0;
@@ -150,6 +190,10 @@ export function CurrentActivityPopup() {
             }
 
             if (quizResult.status === 'fulfilled') {
+                quizDateChanged =
+                    previousQuizDate.current !== null &&
+                    previousQuizDate.current !== quizResult.value.date;
+                previousQuizDate.current = quizResult.value.date;
                 setQuiz(quizResult.value);
                 setAnswer('');
                 setAnswerResult(null);
@@ -165,6 +209,7 @@ export function CurrentActivityPopup() {
             }
 
             setOpen(shouldOpen);
+            if (quizDateChanged && refreshRankOnDateChange) refreshRank();
         }
 
         function onVisibilityChange() {
@@ -181,6 +226,8 @@ export function CurrentActivityPopup() {
         }
 
         const removeNavigateListener = router.on('navigate', (event) => {
+            if (refreshingRank.current) return;
+
             const nextEligible = isParticipant(event.detail.page.props.auth);
             if (!nextEligible) {
                 request?.abort();
@@ -202,6 +249,7 @@ export function CurrentActivityPopup() {
         void refresh();
         return () => {
             request?.abort();
+            if (midnightTimer !== null) window.clearTimeout(midnightTimer);
             removeNavigateListener();
             document.removeEventListener(
                 'visibilitychange',
@@ -278,6 +326,7 @@ export function CurrentActivityPopup() {
             setAnswerResult(payload.result);
             setAnswer('');
             setMessage('');
+            if (payload.quiz.completed) refreshRank();
         } catch (error) {
             setMessage(
                 error instanceof Error

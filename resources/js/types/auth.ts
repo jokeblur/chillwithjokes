@@ -1,8 +1,14 @@
+export type UserRank = {
+    titles: string[];
+    stars: number;
+};
+
 export type User = {
     id: number;
     name: string;
     email: string;
     role: 'admin' | 'peserta';
+    rank: UserRank;
     is_approved: boolean;
     avatar?: string;
     email_verified_at: string | null;

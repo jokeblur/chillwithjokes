@@ -27,8 +27,10 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
+import { UserRankBadge } from '@/components/user-rank-badge';
 import { login, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
+import type { UserRank } from '@/types';
 import '../../css/trip-dashboard.css';
 import '../../css/rundown.css';
 import '../../css/packing.css';
@@ -42,6 +44,7 @@ type Post = {
     day: number;
     dayLabel: string;
     uploader: string;
+    uploaderRank: UserRank | null;
     uploadedAt: string | null;
     likesCount: number;
     commentsCount: number;
@@ -534,6 +537,9 @@ function PostCard({
                 </span>
                 <div>
                     <strong>{post.uploader}</strong>
+                    {post.uploaderRank && (
+                        <UserRankBadge rank={post.uploaderRank} />
+                    )}
                     <small>
                         {post.dayLabel} · {dateLabel(post.uploadedAt)}
                     </small>
@@ -869,6 +875,9 @@ export default function Gallery({
                         </span>
                         <span className="trip-profile-details">
                             <strong>{auth.user?.name ?? 'Tamu'}</strong>
+                            {auth.user?.rank && (
+                                <UserRankBadge rank={auth.user.rank} />
+                            )}
                         </span>
                     </Link>
                 </header>
@@ -884,6 +893,9 @@ export default function Gallery({
                             <div className="gallery-profile-heading">
                                 <div>
                                     <h1>{auth.user?.name ?? tripBrand}</h1>
+                                    {auth.user?.rank && (
+                                        <UserRankBadge rank={auth.user.rank} />
+                                    )}
                                     <p className="gallery-profile-role">
                                         {auth.user
                                             ? auth.user.role === 'admin'

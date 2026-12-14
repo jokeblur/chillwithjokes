@@ -32,6 +32,7 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
+import { UserRankBadge } from '@/components/user-rank-badge';
 import { useTripLive } from '@/hooks/use-trip-live';
 import '../../css/trip-quiz.css';
 import '../../css/trip-dashboard.css';
@@ -1406,6 +1407,9 @@ export default function Dashboard({
                                       ? 'Peserta'
                                       : 'Masuk'}
                             </small>
+                            {auth.user?.rank && (
+                                <UserRankBadge rank={auth.user.rank} />
+                            )}
                         </span>
                         <ArrowUpRight size={16} />
                     </Link>

@@ -1,4 +1,4 @@
-# Panduan VPS Nginx
+use-trip-live-CY3G9ALt.js:2 WebSocket connection to 'wss://chillwithjokes.my.id/app/3e33f28e0cb3400bc3163147f36f7090205af1a83765868107e7556cecf0325c?protocol=7&client=js&version=8.6.0&flash=false' failed: Error during WebSocket handshake: Unexpected response code: 404# Panduan VPS Nginx
 
 Contoh ini untuk Ubuntu/Debian, satu VPS dengan Nginx dan PHP-FPM langsung
 melayani HTTPS, MySQL/MariaDB di server yang sama, serta aplikasi
@@ -13,7 +13,7 @@ ke VPS, jadi jalankan langkah-langkahnya secara berurutan dan periksa hasilnya.
   diizinkan. Jangan buka port Reverb 8080 ke internet.
 - Siapkan Nginx, PHP-FPM dan PHP CLI **8.3 atau lebih baru** dengan ekstensi
   yang diminta Composer, termasuk `pdo_mysql`, `mbstring`, `xml`, `curl`,
-  `zip`, `bcmath`, `fileinfo`, dan `openssl`; juga MySQL/MariaDB, Composer,
+  `zip`, `bcmath`, `fileinfo`, `gd`, dan `openssl`; juga MySQL/MariaDB, Composer,
   Node.js 22.12 atau lebih baru, npm, Certbot, dan systemd. Sesuaikan paket
   dengan OS.
 - Buat database kosong dan akun database khusus aplikasi dengan izin hanya pada

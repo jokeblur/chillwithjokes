@@ -8,6 +8,7 @@ import {
     TripNavigation,
     tripBrand,
 } from '@/components/trip-navigation';
+import { UserRankBadge } from '@/components/user-rank-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -69,6 +70,7 @@ export default function Profile({ hasTrip }: Props) {
                             <small>
                                 {user.role === 'admin' ? 'Admin' : 'Peserta'}
                             </small>
+                            <UserRankBadge rank={user.rank} />
                         </span>
                     </div>
                 </header>
