@@ -154,6 +154,33 @@ class TripDetailsTest extends TestCase
         }
     }
 
+    public function test_admin_can_see_linked_app_accounts_for_trip_participants(): void
+    {
+        $trip = Trip::firstOrFail();
+        $linkedUser = User::factory()->create([
+            'name' => 'Ayu Aplikasi',
+            'email' => 'ayu-aplikasi@example.test',
+        ]);
+        $trip->participants()->create(['name' => 'A Peserta', 'user_id' => $linkedUser->id]);
+        $trip->participants()->create(['name' => 'B Peserta']);
+
+        $this->actingAs($this->admin())
+            ->get(route('trip-info.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('trip.participants.0.linked_account', [
+                    'name' => 'Ayu Aplikasi',
+                    'email' => 'ayu-aplikasi@example.test',
+                ])
+                ->where('trip.participants.1.linked_account', null)
+                ->etc());
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('trip-info.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('trip.participants.1.linked_account')
+                ->etc());
+    }
+
     public function test_peek_guests_receive_no_private_details_but_signed_in_users_do(): void
     {
         $trip = Trip::firstOrFail();

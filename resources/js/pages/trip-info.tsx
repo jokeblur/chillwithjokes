@@ -43,6 +43,7 @@ type Item = {
     photo_url?: string | null;
     participant_id?: number | null;
     user_id?: number | null;
+    linked_account?: { name: string; email: string } | null;
     responsibility?: string;
     description?: string | null;
     address?: string | null;
@@ -515,13 +516,31 @@ function Editor({
     );
 }
 
-function Details({ item, kind }: { item: Item; kind: Kind }) {
+function Details({
+    item,
+    kind,
+    isAdmin,
+}: {
+    item: Item;
+    kind: Kind;
+    isAdmin: boolean;
+}) {
     const rows: [string, string | number | null | undefined][] =
         kind === 'participants'
             ? [
                   ['Nomor HP', item.phone],
                   ['Kendaraan', item.vehicle],
                   ['Catatan', item.notes],
+                  ...(isAdmin
+                      ? [
+                            [
+                                'Akun aplikasi',
+                                item.linked_account
+                                    ? `Tertaut: ${item.linked_account.name} (${item.linked_account.email})`
+                                    : 'Belum tertaut',
+                            ] as [string, string],
+                        ]
+                      : []),
               ]
             : kind === 'pics'
               ? [
@@ -825,7 +844,11 @@ export default function TripInfo({ trip }: { trip: Trip }) {
                                                 loading="lazy"
                                             />
                                         )}
-                                    <Details item={item} kind={kind} />
+                                    <Details
+                                        item={item}
+                                        kind={kind}
+                                        isAdmin={isAdmin}
+                                    />
                                     {kind === 'competitions' && (
                                         <div className="info-results">
                                             <div className="info-results-heading">

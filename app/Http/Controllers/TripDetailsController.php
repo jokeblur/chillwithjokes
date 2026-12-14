@@ -16,14 +16,23 @@ class TripDetailsController extends Controller
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         $private = $request->user() !== null;
+        $canManageTrip = $request->user()?->can('manage-trip') ?? false;
 
         return Inertia::render('trip-info', ['trip' => [
             'id' => $trip->id,
-            'participants' => $trip->participants()->orderBy('name')->orderBy('id')->get()->map(fn ($participant) => [
+            'participants' => $trip->participants()
+                ->when($canManageTrip, fn ($query) => $query->with('user:id,name,email'))
+                ->orderBy('name')->orderBy('id')->get()->map(fn ($participant) => [
                 'id' => $participant->id,
                 'name' => $participant->name,
-                'user_id' => $request->user()?->can('manage-trip') ? $participant->user_id : null,
-                'photo_url' => $request->user()?->can('manage-trip') && $participant->photo_path !== null
+                'user_id' => $canManageTrip ? $participant->user_id : null,
+                ...($canManageTrip ? [
+                    'linked_account' => $participant->user === null ? null : [
+                        'name' => $participant->user->name,
+                        'email' => $participant->user->email,
+                    ],
+                ] : []),
+                'photo_url' => $canManageTrip && $participant->photo_path !== null
                     ? Storage::disk('public')->url($participant->photo_path)
                     : null,
                 'phone' => $private ? $participant->phone : null,
@@ -78,7 +87,7 @@ class TripDetailsController extends Controller
                 'notes' => $private ? $supply->notes : null,
             ]),
             'responsibilities' => PicAssignment::RESPONSIBILITIES,
-            'accounts' => $request->user()?->can('manage-trip')
+            'accounts' => $canManageTrip
                 ? User::where('is_approved', true)->orderBy('name')->get(['id', 'name', 'email'])
                 : [],
         ]]);
