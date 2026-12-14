@@ -9,7 +9,9 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\PackingSeeder;
 use Database\Seeders\TripSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -186,5 +188,75 @@ class TripAwardsTest extends TestCase
             ->where('certificate.awards.0', 'Si Paling Biasa')->etc());
         $this->get(route('awards.index'))->assertInertia(fn (Assert $page) => $page
             ->where('announcement.tripName', 'Gathering Terbaru')->etc());
+    }
+
+    public function test_only_admin_can_preview_the_default_certificate_before_publication(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)
+            ->get(route('admin.certificates.preview'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('preview', true)
+                ->where('certificate.name', 'Contoh Nama Peserta')
+                ->where('certificate.tripName', 'TRIP AWAL TAHUN 2027')
+                ->has('certificate.awards', 2)
+                ->etc());
+        $this->assertDatabaseCount('trip_award_announcements', 0);
+
+        $participant = User::factory()->create();
+        $this->actingAs($participant)
+            ->get(route('admin.certificates.preview'))
+            ->assertForbidden();
+    }
+
+    public function test_certificate_photo_tracks_admin_edits_to_the_participant_profile(): void
+    {
+        Storage::fake('public');
+        $trip = Trip::firstOrFail();
+        $participant = $trip->participants()->create(['name' => 'Peserta Berfoto']);
+        $day = $trip->days()->where('day_number', 4)->firstOrFail();
+        $day->activities()->where('name', 'Berangkat pulang')->firstOrFail()
+            ->update(['start_time' => '09:00']);
+        $photoContent = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=', true);
+        $photo = fn (string $name) => UploadedFile::fake()->createWithContent($name, $photoContent);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $url = route('admin.trip-details.update', ['kind' => 'participants', 'id' => $participant->id]);
+
+        $this->actingAs($admin)->put($url, [
+            'name' => $participant->name,
+            'photo' => $photo('peserta.png'),
+        ])->assertRedirect(route('trip-info.index'));
+        $firstPhotoPath = $participant->fresh()->photo_path;
+        $this->assertNotNull($firstPhotoPath);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-04 09:00', 'Asia/Jakarta'));
+        app(TripAwards::class)->publishIfDue($trip);
+        $certificate = DB::table('trip_award_certificates')->where('participant_id', $participant->id)->firstOrFail();
+        $this->assertSame($firstPhotoPath, $certificate->photo_path);
+        $this->get(route('awards.certificate', $certificate->id))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('certificate.photoUrl', Storage::disk('public')->url($firstPhotoPath))
+                ->etc());
+
+        $this->put($url, [
+            'name' => $participant->name,
+            'photo' => $photo('peserta-baru.png'),
+        ])->assertRedirect(route('trip-info.index'));
+        $newPhotoPath = $participant->fresh()->photo_path;
+        $this->assertNotSame($firstPhotoPath, $newPhotoPath);
+        $this->assertSame($newPhotoPath, DB::table('trip_award_certificates')->where('id', $certificate->id)->value('photo_path'));
+        Storage::disk('public')->assertMissing($firstPhotoPath);
+
+        $this->put($url, [
+            'name' => $participant->name,
+            'remove_photo' => true,
+        ])->assertRedirect(route('trip-info.index'));
+        $this->assertNull(DB::table('trip_award_certificates')->where('id', $certificate->id)->value('photo_path'));
+        Storage::disk('public')->assertMissing($newPhotoPath);
+        $this->get(route('awards.certificate', $certificate->id))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('certificate.photoUrl', null)
+                ->etc());
     }
 }

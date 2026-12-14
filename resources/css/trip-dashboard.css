@@ -506,6 +506,13 @@
     justify-content: space-between;
     gap: 12px;
 }
+.award-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
 .trip-section-heading h2 {
     margin: 0;
     color: #2c4033;

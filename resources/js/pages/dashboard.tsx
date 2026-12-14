@@ -1588,12 +1588,22 @@ export default function Dashboard({
                                         </p>
                                     )}
                                 </div>
-                                <Link
-                                    href="/penghargaan"
-                                    className="peek-secondary"
-                                >
-                                    Lihat
-                                </Link>
+                                <div className="award-actions">
+                                    <Link
+                                        href="/penghargaan"
+                                        className="peek-secondary"
+                                    >
+                                        Lihat
+                                    </Link>
+                                    {auth.user?.role === 'admin' && (
+                                        <Link
+                                            href="/admin/sertifikat/contoh"
+                                            className="peek-secondary"
+                                        >
+                                            Preview sertifikat
+                                        </Link>
+                                    )}
+                                </div>
                             </div>
                         </section>
                         {auth.user?.role === 'admin' && (

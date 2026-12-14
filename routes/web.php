@@ -84,6 +84,7 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::patch('trip-dates', TripDatesController::class)->name('trip-dates.update');
         Route::patch('trip-name', TripNameController::class)->name('trip-name.update');
+        Route::get('sertifikat/contoh', [TripAwardsController::class, 'preview'])->name('certificates.preview');
         Route::get('google-drive/connect', [GoogleDriveConnectionController::class, 'connect'])->name('google-drive.connect');
         Route::get('google-drive/callback', [GoogleDriveConnectionController::class, 'callback'])->name('google-drive.callback');
         Route::delete('galeri/{gallery}', [GalleryController::class, 'destroy'])->name('gallery.destroy');

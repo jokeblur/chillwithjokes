@@ -30,17 +30,28 @@ class TripDetailsAdminController extends Controller
         $trip = $this->trip();
         $model = $this->record($trip, $kind, $id);
         $data = $this->validateRecord($request, $trip, $kind, $id);
-        $oldPhotoPath = $model instanceof Accommodation ? $model->photo_path : null;
+        $oldPhotoPath = $model instanceof Accommodation || $model instanceof Participant
+            ? $model->photo_path
+            : null;
         $newPhotoPath = null;
-        if ($model instanceof Accommodation && $request->hasFile('photo')) {
-            $storedPath = $request->file('photo')->store('accommodations', 'public');
+        $photoChanged = ($model instanceof Accommodation || $model instanceof Participant)
+            && $request->hasFile('photo');
+        if (($model instanceof Accommodation || $model instanceof Participant) && $request->hasFile('photo')) {
+            $directory = $model instanceof Participant ? 'certificate-participants' : 'accommodations';
+            $storedPath = $request->file('photo')->store($directory, 'public');
             if (! is_string($storedPath)) {
-                throw new RuntimeException('Foto penginapan gagal disimpan.');
+                throw new RuntimeException($model instanceof Participant
+                    ? 'Foto peserta gagal disimpan.'
+                    : 'Foto penginapan gagal disimpan.');
             }
             $newPhotoPath = $storedPath;
             $data['photo_path'] = $newPhotoPath;
         }
-        unset($data['photo']);
+        if ($model instanceof Participant && $request->boolean('remove_photo') && ! $request->hasFile('photo')) {
+            $photoChanged = true;
+            $data['photo_path'] = null;
+        }
+        unset($data['photo'], $data['remove_photo']);
 
         try {
             DB::transaction(function () use ($model, $data, $trip) {
@@ -58,6 +69,14 @@ class TripDetailsAdminController extends Controller
                 $model->fill($data);
                 $model->setAttribute('trip_id', $trip->id);
                 $model->save();
+                if ($model instanceof Participant) {
+                    DB::table('trip_award_certificates')
+                        ->where('participant_id', $model->id)
+                        ->update([
+                            'photo_path' => $model->photo_path,
+                            'updated_at' => now(),
+                        ]);
+                }
                 if ($model instanceof Competition) {
                     $model->participants()->sync($participants);
                 }
@@ -65,7 +84,7 @@ class TripDetailsAdminController extends Controller
             });
         } catch (Throwable $exception) {
             if ($newPhotoPath !== null && ! Storage::disk('public')->delete($newPhotoPath)) {
-                Log::warning('Foto penginapan baru gagal dibersihkan setelah penyimpanan gagal.', [
+                Log::warning('Foto baru gagal dibersihkan setelah penyimpanan gagal.', [
                     'path' => $newPhotoPath,
                 ]);
             }
@@ -73,10 +92,13 @@ class TripDetailsAdminController extends Controller
             throw $exception;
         }
 
-        if ($newPhotoPath !== null && $oldPhotoPath !== null && ! Storage::disk('public')->delete($oldPhotoPath)) {
-            Log::warning('Foto penginapan lama gagal dihapus setelah diganti.', [
-                'path' => $oldPhotoPath,
-            ]);
+        if ($photoChanged && $oldPhotoPath !== null && $oldPhotoPath !== $newPhotoPath) {
+            $this->deletePhotoIfUnused(
+                $oldPhotoPath,
+                $model instanceof Participant
+                    ? 'Foto sertifikat peserta lama gagal dihapus setelah diganti.'
+                    : 'Foto penginapan lama gagal dihapus setelah diganti.',
+            );
         }
 
         return to_route('trip-info.index');
@@ -87,7 +109,9 @@ class TripDetailsAdminController extends Controller
         Gate::authorize('manage-trip');
         $trip = $this->trip();
         $model = $this->record($trip, $kind, $id);
-        $photoPath = $model instanceof Accommodation ? $model->photo_path : null;
+        $photoPath = $model instanceof Accommodation || $model instanceof Participant
+            ? $model->photo_path
+            : null;
         DB::transaction(function () use ($model, $trip) {
             $model = $model->newQuery()->where('trip_id', $trip->id)->whereKey($model->getKey())->lockForUpdate()->firstOrFail();
             if ($model instanceof Participant && CompetitionResult::where('participant_id', $model->id)->exists()) {
@@ -97,10 +121,8 @@ class TripDetailsAdminController extends Controller
             TripDetailsChanged::dispatch($trip->id);
         });
 
-        if ($photoPath !== null && ! Storage::disk('public')->delete($photoPath)) {
-            Log::warning('Foto penginapan gagal dihapus setelah data dihapus.', [
-                'path' => $photoPath,
-            ]);
+        if ($photoPath !== null) {
+            $this->deletePhotoIfUnused($photoPath, 'Foto gagal dihapus setelah data dihapus.');
         }
 
         return to_route('trip-info.index');
@@ -154,6 +176,20 @@ class TripDetailsAdminController extends Controller
         return Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
     }
 
+    private function deletePhotoIfUnused(string $path, string $failureMessage): void
+    {
+        if (
+            DB::table('participants')->where('photo_path', $path)->exists()
+            || DB::table('trip_award_certificates')->where('photo_path', $path)->exists()
+        ) {
+            return;
+        }
+
+        if (! Storage::disk('public')->delete($path)) {
+            Log::warning($failureMessage, ['path' => $path]);
+        }
+    }
+
     private function record(Trip $trip, string $kind, ?int $id): Model
     {
         $model = match ($kind) {
@@ -179,6 +215,8 @@ class TripDetailsAdminController extends Controller
                 'user_id' => ['nullable', 'integer',
                     Rule::exists('users', 'id')->where('is_approved', true),
                     Rule::unique('participants', 'user_id')->where('trip_id', $trip->id)->ignore($id)],
+                'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:min_width=1,min_height=1,max_width=12000,max_height=12000'],
+                'remove_photo' => ['nullable', 'boolean'],
                 'phone' => ['nullable', 'string', 'max:40'],
                 'vehicle' => ['nullable', 'string', 'max:255'],
                 'notes' => $text,

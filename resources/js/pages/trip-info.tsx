@@ -81,7 +81,8 @@ type Field = {
         | 'number'
         | 'select'
         | 'people'
-        | 'file';
+        | 'file'
+        | 'checkbox';
     required?: boolean;
     options?: { value: string; label: string }[];
 };
@@ -90,7 +91,7 @@ type Edit = {
     item?: Item | Result;
     competition?: Item;
 };
-type FormValues = Record<string, string | string[] | File | null>;
+type FormValues = Record<string, string | string[] | File | null | boolean>;
 
 const labels: Record<Kind, string> = {
     participants: 'Peserta',
@@ -124,6 +125,20 @@ function fields(edit: Edit, trip: Trip): Field[] {
                         label: `${account.name} (${account.email})`,
                     })),
                 },
+                {
+                    key: 'photo',
+                    label: 'Foto sertifikat (JPG, PNG, WebP; maks. 5 MB)',
+                    type: 'file',
+                },
+                ...(edit.item && 'photo_url' in edit.item && edit.item.photo_url
+                    ? [
+                          {
+                              key: 'remove_photo',
+                              label: 'Hapus foto sertifikat yang tersimpan',
+                              type: 'checkbox' as const,
+                          },
+                      ]
+                    : []),
                 text('phone', 'Nomor HP'),
                 text('vehicle', 'Kendaraan'),
                 notes,
@@ -250,6 +265,8 @@ function Editor({
     for (const field of definitions) {
         if (field.type === 'file') {
             initial[field.key] = null;
+        } else if (field.type === 'checkbox') {
+            initial[field.key] = false;
         } else if (field.type === 'people') {
             initial[field.key] =
                 edit.item && 'participants' in edit.item
@@ -406,9 +423,13 @@ function Editor({
                                         'photo_url' in edit.item &&
                                         edit.item.photo_url && (
                                             <img
-                                                className="info-photo-preview"
+                                                className={
+                                                    edit.kind === 'participants'
+                                                        ? 'info-certificate-photo-preview'
+                                                        : 'info-photo-preview'
+                                                }
                                                 src={edit.item.photo_url}
-                                                alt={`Foto ${edit.item.name}`}
+                                                alt={`Foto ${edit.item.name} pada sertifikat`}
                                             />
                                         )}
                                     <input
@@ -423,6 +444,18 @@ function Editor({
                                         }
                                     />
                                 </div>
+                            ) : field.type === 'checkbox' ? (
+                                <input
+                                    id={`info-${field.key}`}
+                                    type="checkbox"
+                                    checked={value === true}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            field.key,
+                                            event.target.checked,
+                                        )
+                                    }
+                                />
                             ) : (
                                 <input
                                     id={`info-${field.key}`}

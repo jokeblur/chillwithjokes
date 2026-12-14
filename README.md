@@ -57,6 +57,9 @@ Admin menghubungkan setiap akun yang sudah disetujui ke orang yang sesuai melalu
 memuat orang tanpa akun. Menu **Packing** peserta langsung membuka packing
 pribadi, terpisah dari checklist bersama. Admin dapat membuka packing pribadi
 melalui halaman packing bersama.
+Admin juga dapat mengunggah, mengganti, atau menghapus foto sertifikat peserta
+melalui **Info trip → Peserta → Ubah**. Foto yang tersedia otomatis tampil pada
+sertifikat setelah diterbitkan dan mengikuti perubahan foto berikutnya.
 
 ### Jabatan dan badge pengguna
 
@@ -99,6 +102,9 @@ dapat dicetak atau disimpan sebagai PDF menggunakan browser.
 Perubahan yang sedang diproses tepat di sekitar waktu pengumuman dapat tidak
 terhitung jika bersamaan dengan penerbitan. Hindari mengubah data peserta,
 packing, dan galeri pada saat tersebut.
+
+Admin dapat melihat desain sertifikat contoh dari Dashboard → Penghargaan &
+sertifikat → Preview sertifikat kapan saja, termasuk sebelum hasil diumumkan.
 
 Admin dapat mengganti judul utama hero melalui **Dashboard → Nama perjalanan
 → Atur**. Nama terbaru juga digunakan oleh semua sertifikat, termasuk yang

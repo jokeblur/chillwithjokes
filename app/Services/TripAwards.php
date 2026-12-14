@@ -61,7 +61,14 @@ class TripAwards
                     }
                     $gallery = array_sum(array_map(fn ($count) => min(3, $count), $perDay));
                 }
-                $scores[] = ['name' => $participant->name, 'active' => $days + $packing + $gallery, 'packing' => $packing, 'gallery' => $gallery];
+                $scores[] = [
+                    'participant_id' => $participant->id,
+                    'photo_path' => $participant->photo_path,
+                    'name' => $participant->name,
+                    'active' => $days + $packing + $gallery,
+                    'packing' => $packing,
+                    'gallery' => $gallery,
+                ];
             }
             $maximum = [
                 'active' => max([0, ...array_column($scores, 'active')]),
@@ -84,7 +91,10 @@ class TripAwards
                     $awards[] = 'Si Paling Biasa';
                 }
                 DB::table('trip_award_certificates')->insert([
-                    'announcement_id' => $id, 'participant_name' => $score['name'],
+                    'announcement_id' => $id,
+                    'participant_id' => $score['participant_id'],
+                    'participant_name' => $score['name'],
+                    'photo_path' => $score['photo_path'],
                     'awards' => json_encode($awards, JSON_THROW_ON_ERROR),
                     'active_score' => $score['active'], 'packing_score' => $score['packing'], 'gallery_score' => $score['gallery'],
                     'created_at' => now(), 'updated_at' => now(),

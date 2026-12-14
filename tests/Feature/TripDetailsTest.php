@@ -85,6 +85,48 @@ class TripDetailsTest extends TestCase
         Storage::disk('public')->assertMissing($newPhotoPath);
     }
 
+    public function test_admin_can_upload_replace_and_remove_participant_certificate_photos(): void
+    {
+        $trip = Trip::firstOrFail();
+        Storage::fake('public');
+        $participant = $trip->participants()->create(['name' => 'Peserta Foto']);
+        $photoContent = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r4sAAAAASUVORK5CYII=', true);
+        $photo = fn (string $name) => UploadedFile::fake()->createWithContent($name, $photoContent);
+
+        $this->actingAs($this->admin())
+            ->put(route('admin.trip-details.update', ['kind' => 'participants', 'id' => $participant->id]), [
+                'name' => $participant->name,
+                'photo' => $photo('peserta.png'),
+            ])
+            ->assertRedirect(route('trip-info.index'));
+
+        $firstPhotoPath = $participant->fresh()->photo_path;
+        $this->assertNotNull($firstPhotoPath);
+        Storage::disk('public')->assertExists($firstPhotoPath);
+        $this->get(route('trip-info.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('trip.participants.0.id', $participant->id)
+            ->where('trip.participants.0.photo_url', Storage::disk('public')->url($firstPhotoPath))
+            ->etc());
+
+        $this->put(route('admin.trip-details.update', ['kind' => 'participants', 'id' => $participant->id]), [
+            'name' => $participant->name,
+            'photo' => $photo('peserta-baru.png'),
+        ])->assertRedirect(route('trip-info.index'));
+
+        $newPhotoPath = $participant->fresh()->photo_path;
+        $this->assertNotSame($firstPhotoPath, $newPhotoPath);
+        Storage::disk('public')->assertMissing($firstPhotoPath);
+        Storage::disk('public')->assertExists($newPhotoPath);
+
+        $this->put(route('admin.trip-details.update', ['kind' => 'participants', 'id' => $participant->id]), [
+            'name' => $participant->name,
+            'remove_photo' => true,
+        ])->assertRedirect(route('trip-info.index'));
+
+        $this->assertNull($participant->fresh()->photo_path);
+        Storage::disk('public')->assertMissing($newPhotoPath);
+    }
+
     public function test_trip_officer_roles_are_available_as_pic_responsibilities(): void
     {
         $trip = Trip::firstOrFail();

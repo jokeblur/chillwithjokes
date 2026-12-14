@@ -23,6 +23,9 @@ class TripDetailsController extends Controller
                 'id' => $participant->id,
                 'name' => $participant->name,
                 'user_id' => $request->user()?->can('manage-trip') ? $participant->user_id : null,
+                'photo_url' => $request->user()?->can('manage-trip') && $participant->photo_path !== null
+                    ? Storage::disk('public')->url($participant->photo_path)
+                    : null,
                 'phone' => $private ? $participant->phone : null,
                 'vehicle' => $participant->vehicle,
                 'notes' => $private ? $participant->notes : null,

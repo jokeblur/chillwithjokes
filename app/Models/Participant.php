@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['trip_id', 'user_id', 'name', 'phone', 'vehicle', 'notes'])]
+#[Fillable(['trip_id', 'user_id', 'name', 'phone', 'vehicle', 'notes', 'photo_path'])]
 class Participant extends Model
 {
     /** @return BelongsTo<Trip, $this> */

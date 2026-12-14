@@ -11,6 +11,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -44,6 +45,24 @@ class TripAwardsController extends Controller
         return $this->renderCertificate($id);
     }
 
+    public function preview(): Response
+    {
+        $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
+
+        return Inertia::render('certificate', [
+            'certificate' => [
+                'name' => 'Contoh Nama Peserta',
+                'awards' => ['Si Paling Kompak', 'Peserta Family Gathering'],
+                'tripName' => $trip->name,
+                'startDate' => $trip->start_date->toDateString(),
+                'endDate' => $trip->end_date->toDateString(),
+                'shareUrl' => '',
+                'photoUrl' => null,
+            ],
+            'preview' => true,
+        ]);
+    }
+
     private function renderCertificate(int $id): Response
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
@@ -59,6 +78,9 @@ class TripAwardsController extends Controller
             'startDate' => $certificate->start_date,
             'endDate' => $certificate->end_date,
             'shareUrl' => URL::signedRoute('awards.certificate.share', ['id' => $certificate->id]),
+            'photoUrl' => $certificate->photo_path !== null
+                ? Storage::disk('public')->url($certificate->photo_path)
+                : null,
         ]]);
     }
 
