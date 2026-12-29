@@ -201,10 +201,21 @@ type QuizQuestion = {
     difficulty: 'easy' | 'medium' | 'hard';
     options: QuizOptions | null;
     is_active: boolean;
+    correctAnswer: string | null;
     hasCorrectAnswer: boolean;
 };
 type MusicTrack = { id: number; title: string; artist: string | null };
 type LeaderboardEntry = { rank: number; name: string; score: number };
+type QuizReport = {
+    answeredCount: number;
+    totalQuestions: number;
+    completed: boolean;
+    myScore: number;
+    myRank: number | null;
+    todayCorrectCount: number;
+    todayWrongCount: number;
+    todayScore: number;
+};
 
 function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
     return (
@@ -225,8 +236,10 @@ function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
 
 function QuizLeaderboard({
     initialLeaderboard,
+    report,
 }: {
     initialLeaderboard: LeaderboardEntry[];
+    report: QuizReport | null;
 }) {
     const [leaderboard, setLeaderboard] = useState(initialLeaderboard);
     const [refreshError, setRefreshError] = useState('');
@@ -285,6 +298,27 @@ function QuizLeaderboard({
                     <Trophy size={19} />
                 </span>
             </div>
+            {report && (
+                <div className="quiz-personal-report" aria-label="Rapor kuis peserta">
+                    <div className="quiz-personal-report-title">
+                        Rapor kuis · {report.completed ? 'Selesai' : 'Berjalan'}
+                    </div>
+                    <div className="quiz-personal-report-grid">
+                        <span>
+                            <strong>{report.todayCorrectCount}</strong>Benar
+                        </span>
+                        <span>
+                            <strong>{report.todayWrongCount}</strong>Salah
+                        </span>
+                        <span>
+                            <strong>{report.todayScore}</strong>Poin hari ini
+                        </span>
+                        <span>
+                            <strong>{report.myRank ?? '-'}</strong>Peringkat
+                        </span>
+                    </div>
+                </div>
+            )}
             {leaderboard.length ? (
                 <ol className="quiz-ranking">
                     {leaderboard.map((player) => (
@@ -994,6 +1028,28 @@ function QuizSettings({
                                         {question.is_active
                                             ? 'Aktif'
                                             : 'Nonaktif'}
+                                        {question.correctAnswer
+                                            ? ` · Jawaban: ${
+                                                  question.type ===
+                                                  'multiple_choice'
+                                                      ? `${question.correctAnswer}${
+                                                            question.options?.[
+                                                                question.correctAnswer as
+                                                                    | 'A'
+                                                                    | 'B'
+                                                                    | 'C'
+                                                            ]
+                                                                ? ` — ${question.options[
+                                                                      question.correctAnswer as
+                                                                          | 'A'
+                                                                          | 'B'
+                                                                          | 'C'
+                                                                  ]}`
+                                                                : ''
+                                                        }`
+                                                      : question.correctAnswer
+                                              }`
+                                            : ''}
                                     </small>
                                 </span>
                                 <div>
@@ -1456,6 +1512,7 @@ export default function Dashboard({
     musicTracks,
     musicMessage,
     quizLeaderboard,
+    quizReport,
     peekCelebration,
 }: {
     trip: Trip | null;
@@ -1467,6 +1524,7 @@ export default function Dashboard({
     musicTracks: MusicTrack[];
     musicMessage: string | null;
     quizLeaderboard: LeaderboardEntry[];
+    quizReport: QuizReport | null;
     peekCelebration: boolean;
 }) {
     const { auth } = usePage().props;
@@ -1779,6 +1837,7 @@ export default function Dashboard({
                             <div className="trip-grid-main">
                                 <QuizLeaderboard
                                     initialLeaderboard={quizLeaderboard}
+                                    report={quizReport}
                                 />
                                 <section
                                     className="trip-card trip-progress-card"

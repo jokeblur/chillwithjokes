@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Activity;
 use App\Models\Trip;
 use App\Models\TripQuizQuestion;
+use App\Models\User;
 use App\Services\TripQuiz;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +21,10 @@ class DashboardController extends Controller
     public function __invoke(Request $request, TripQuiz $quiz): Response
     {
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->first();
+        $user = $request->user();
+        $quizReport = $trip instanceof Trip && $user instanceof User && $user->role === 'peserta'
+            ? $quiz->snapshot($trip, $user)
+            : null;
 
         return Inertia::render('dashboard', [
             'trip' => $this->tripData($trip, $request->user() !== null),
@@ -37,6 +42,7 @@ class DashboardController extends Controller
                         'difficulty' => $question->difficulty,
                         'options' => $question->options,
                         'is_active' => $question->is_active,
+                        'correctAnswer' => $question->correct_answer,
                         'hasCorrectAnswer' => $question->correct_answer !== null
                             || $question->type === 'multiple_choice',
                     ])
@@ -54,6 +60,7 @@ class DashboardController extends Controller
                 ? $request->session()->get('music_message')
                 : null,
             'quizLeaderboard' => $trip ? $quiz->leaderboard($trip) : [],
+            'quizReport' => $quizReport,
         ]);
     }
 

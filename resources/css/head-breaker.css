@@ -105,6 +105,22 @@
     font-size: 15px;
 }
 
+.head-breaker-music-volume {
+    display: flex;
+    min-width: 116px;
+    align-items: center;
+    gap: 8px;
+    color: #66756b;
+    font-size: 9px;
+    font-weight: 800;
+}
+
+.head-breaker-music-volume input {
+    width: 78px;
+    accent-color: #315d46;
+    cursor: pointer;
+}
+
 .head-breaker-sound-toggle {
     display: grid;
     width: 40px;
@@ -704,6 +720,14 @@
 }
 
 @media (max-width: 700px) {
+    .head-breaker-music-volume {
+        min-width: 92px;
+    }
+
+    .head-breaker-music-volume input {
+        width: 58px;
+    }
+
     .head-breaker-content {
         padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
     }

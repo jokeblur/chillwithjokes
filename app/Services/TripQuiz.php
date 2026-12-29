@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\Hash;
  *     completed: bool,
  *     myScore: int,
  *     myRank: int|null,
+ *     todayCorrectCount: int,
+ *     todayWrongCount: int,
+ *     todayScore: int,
  *     leaderboard: list<array{rank: int, name: string, score: int}>
  * }
  */
@@ -339,6 +342,15 @@ class TripQuiz
         $userRank = $quizStarted
             ? $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id)
             : false;
+        $todayStats = DB::table('trip_quiz_attempts')
+            ->where('trip_id', $trip->id)
+            ->where('user_id', $user->id)
+            ->where('quiz_date', $date)
+            ->selectRaw('COUNT(*) as answered_count')
+            ->selectRaw('SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) as correct_count')
+            ->selectRaw('SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) as wrong_count')
+            ->selectRaw('COALESCE(SUM(score), 0) as today_score')
+            ->first();
 
         return [
             'date' => $date,
@@ -364,6 +376,9 @@ class TripQuiz
             'completed' => $completed,
             'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
             'myRank' => $userRank === false ? null : $userRank + 1,
+            'todayCorrectCount' => (int) ($todayStats->correct_count ?? 0),
+            'todayWrongCount' => (int) ($todayStats->wrong_count ?? 0),
+            'todayScore' => (int) ($todayStats->today_score ?? 0),
             'leaderboard' => $quizStarted ? $this->formatLeaderboard($ranking) : [],
         ];
     }

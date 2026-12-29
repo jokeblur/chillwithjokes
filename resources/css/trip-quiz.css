@@ -75,6 +75,40 @@
     color: #285d46;
 }
 
+.quiz-personal-report {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border: 1px solid #bfd4c2;
+    border-radius: 12px;
+    background: #f3f8f1;
+}
+
+.quiz-personal-report-title {
+    margin-bottom: 9px;
+    color: #285d46;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.quiz-personal-report-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.quiz-personal-report-grid span {
+    display: grid;
+    gap: 2px;
+    color: #68766d;
+    font-size: 10px;
+    text-align: center;
+}
+
+.quiz-personal-report-grid strong {
+    color: #285d46;
+    font-size: 16px;
+}
+
 .quiz-popup-question {
     margin: 18px 0;
     color: #263d32;

@@ -21,6 +21,11 @@ export type QuizState = {
     nextReleaseAt: string | null;
     ready: boolean;
     completed: boolean;
+    myScore: number;
+    myRank: number | null;
+    todayCorrectCount: number;
+    todayWrongCount: number;
+    todayScore: number;
     leaderboard: { rank: number; name: string; score: number }[];
 };
 
@@ -76,6 +81,17 @@ export function isQuizState(value: unknown): value is QuizState {
         typeof value.ready !== 'boolean' ||
         !('completed' in value) ||
         typeof value.completed !== 'boolean' ||
+        !('myScore' in value) ||
+        typeof value.myScore !== 'number' ||
+        !('myRank' in value) ||
+        (value.myRank !== null &&
+            typeof value.myRank !== 'number') ||
+        !('todayCorrectCount' in value) ||
+        typeof value.todayCorrectCount !== 'number' ||
+        !('todayWrongCount' in value) ||
+        typeof value.todayWrongCount !== 'number' ||
+        !('todayScore' in value) ||
+        typeof value.todayScore !== 'number' ||
         !('leaderboard' in value) ||
         !Array.isArray(value.leaderboard)
     ) {
@@ -189,6 +205,15 @@ export function DailyQuizContent({
                         {quiz.nextReleaseLabel ?? 'Tidak ada jadwal berikutnya'}
                     </strong>
                 </p>
+            </div>
+            <div className="quiz-personal-report" aria-label="Rapor kuis hari ini">
+                <div className="quiz-personal-report-title">Rapor kuis hari ini</div>
+                <div className="quiz-personal-report-grid">
+                    <span><strong>{quiz.todayCorrectCount}</strong>Benar</span>
+                    <span><strong>{quiz.todayWrongCount}</strong>Salah</span>
+                    <span><strong>{quiz.todayScore}</strong>Poin hari ini</span>
+                    <span><strong>{quiz.myRank ?? '-'}</strong>Peringkat</span>
+                </div>
             </div>
             {quiz.question ? (
                 <>

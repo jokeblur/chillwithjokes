@@ -4,7 +4,6 @@ import {
     ArrowUpRight,
     Gamepad2,
     LogOut,
-    MoveHorizontal,
     RotateCcw,
     Smile,
     Trash2,
@@ -197,6 +196,9 @@ type GameBall = {
     rotationDirection: number;
     isPlayerBall: boolean;
     image: HTMLImageElement | null;
+    sizeEffect: 'grow' | 'shrink' | null;
+    sizeEffectUntil: number;
+    lastCollisionAt: number;
 };
 
 type GameAudio = {
@@ -206,6 +208,7 @@ type GameAudio = {
     musicInterval: number | null;
     musicStep: number;
     lastBounceAt: number;
+    musicVolume: number;
 };
 
 function createGameAudio(): GameAudio {
@@ -224,6 +227,7 @@ function createGameAudio(): GameAudio {
         musicInterval: null,
         musicStep: 0,
         lastBounceAt: 0,
+        musicVolume: 0.32,
     };
 }
 
@@ -259,11 +263,13 @@ function startBackgroundMusic(audio: GameAudio) {
     if (audio.musicInterval !== null) return;
 
     const melody = [
-        392, 493.88, 587.33, 493.88, 440, 523.25, 659.25, 523.25,
+        220, 261.63, 233.08, 261.63, 196, 233.08, 174.61, 196,
+        220, 311.13, 277.18, 233.08, 196, 174.61, 164.81, 196,
     ];
-    const bass = [98, 110, 130.81, 146.83];
+    const bass = [55, 65.41, 58.27, 49];
+    const pulse = [110, 130.81, 116.54, 98];
     audio.musicGain.gain.setTargetAtTime(
-        0.4,
+        audio.musicVolume,
         audio.context.currentTime,
         0.15,
     );
@@ -274,25 +280,33 @@ function startBackgroundMusic(audio: GameAudio) {
             audio,
             audio.musicGain,
             melody[step] ?? melody[0],
+            0.18,
             0.3,
-            0.24,
-            'triangle',
+            'sawtooth',
         );
-        if (step % 2 === 0) {
+        if (step % 2 === 1) {
             playTone(
                 audio,
                 audio.musicGain,
                 bass[Math.floor(step / 2) % bass.length] ?? bass[0],
-                0.48,
-                0.28,
+                0.36,
+                0.22,
                 'sine',
             );
         }
+        playTone(
+            audio,
+            audio.musicGain,
+            pulse[Math.floor(step / 4) % pulse.length] ?? pulse[0],
+            0.08,
+            0.12,
+            'square',
+        );
         audio.musicStep = (step + 1) % melody.length;
     };
 
     playStep();
-    audio.musicInterval = window.setInterval(playStep, 380);
+    audio.musicInterval = window.setInterval(playStep, 220);
 }
 
 function stopBackgroundMusic(audio: GameAudio) {
@@ -311,14 +325,23 @@ function playPaddleBounce(audio: GameAudio) {
     const now = audio.context.currentTime;
     if (now - audio.lastBounceAt < 0.06) return;
     audio.lastBounceAt = now;
-    playTone(
-        audio,
-        audio.effectsGain,
-        390 + Math.random() * 180,
-        0.09,
-        0.38,
-        'sine',
-    );
+    playTone(audio, audio.effectsGain, 145, 0.12, 0.42, 'triangle');
+    playTone(audio, audio.effectsGain, 290, 0.07, 0.24, 'square');
+}
+
+function playWallBounce(audio: GameAudio) {
+    const now = audio.context.currentTime;
+    if (now - audio.lastBounceAt < 0.035) return;
+    audio.lastBounceAt = now;
+    playTone(audio, audio.effectsGain, 760, 0.055, 0.18, 'triangle');
+}
+
+function playBallBounce(audio: GameAudio) {
+    const now = audio.context.currentTime;
+    if (now - audio.lastBounceAt < 0.05) return;
+    audio.lastBounceAt = now;
+    playTone(audio, audio.effectsGain, 82, 0.16, 0.34, 'sine');
+    playTone(audio, audio.effectsGain, 123, 0.1, 0.22, 'triangle');
 }
 
 function playBombExplosion(audio: GameAudio) {
@@ -369,6 +392,8 @@ function ArkanoidCanvas({
     onGameOver,
     onScoreChange,
     onPaddleBounce,
+    onWallBounce,
+    onBallBounce,
     onExplosion,
 }: {
     playing: boolean;
@@ -378,12 +403,16 @@ function ArkanoidCanvas({
     onGameOver: (score: number) => void;
     onScoreChange: (score: number) => void;
     onPaddleBounce: () => void;
+    onWallBounce: () => void;
+    onBallBounce: () => void;
     onExplosion: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const onGameOverRef = useRef(onGameOver);
     const onScoreChangeRef = useRef(onScoreChange);
     const onPaddleBounceRef = useRef(onPaddleBounce);
+    const onWallBounceRef = useRef(onWallBounce);
+    const onBallBounceRef = useRef(onBallBounce);
     const onExplosionRef = useRef(onExplosion);
     const headImageRef = useRef<HTMLImageElement | null>(null);
     const bonusHeadImagesRef = useRef<HTMLImageElement[]>([]);
@@ -391,6 +420,8 @@ function ArkanoidCanvas({
     onGameOverRef.current = onGameOver;
     onScoreChangeRef.current = onScoreChange;
     onPaddleBounceRef.current = onPaddleBounce;
+    onWallBounceRef.current = onWallBounce;
+    onBallBounceRef.current = onBallBounce;
     onExplosionRef.current = onExplosion;
 
     useEffect(() => {
@@ -461,6 +492,9 @@ function ArkanoidCanvas({
                     rotationDirection: 1,
                     isPlayerBall: true,
                     image: null,
+                    sizeEffect: null,
+                    sizeEffectUntil: 0,
+                    lastCollisionAt: 0,
                 },
             ],
             score: 0,
@@ -473,6 +507,14 @@ function ArkanoidCanvas({
             active: false,
             hasSpawned: false,
         };
+        const powerUpRadius = 20;
+        const powerUp = {
+            x: gameWidth / 2,
+            y: Math.max(42, powerUpRadius + 18),
+            active: false,
+            hasSpawned: false,
+            kind: null as 'grow' | 'shrink' | null,
+        };
 
         function placeBomb() {
             const minX = bombRadius + 8;
@@ -483,6 +525,18 @@ function ArkanoidCanvas({
             bomb.y = minY + Math.random() * (maxY - minY);
             bomb.active = true;
             bomb.hasSpawned = true;
+        }
+
+        function placePowerUp() {
+            const minX = powerUpRadius + 8;
+            const maxX = Math.max(minX, gameWidth - powerUpRadius - 8);
+            const minY = powerUpRadius + 8;
+            const maxY = Math.max(minY, paddleY - powerUpRadius - 8);
+            powerUp.x = minX + Math.random() * (maxX - minX);
+            powerUp.y = minY + Math.random() * (maxY - minY);
+            powerUp.kind = Math.random() < 0.5 ? 'grow' : 'shrink';
+            powerUp.active = true;
+            powerUp.hasSpawned = true;
         }
 
         function resizeGame() {
@@ -512,6 +566,16 @@ function ArkanoidCanvas({
                 bomb.y = Math.max(
                     bombRadius + 8,
                     Math.min(paddleY - bombRadius - 8, bomb.y * scaleY),
+                );
+            }
+            if (powerUp.active) {
+                powerUp.x = Math.max(
+                    powerUpRadius + 8,
+                    Math.min(gameWidth - powerUpRadius - 8, powerUp.x * scaleX),
+                );
+                powerUp.y = Math.max(
+                    powerUpRadius + 8,
+                    Math.min(paddleY - powerUpRadius - 8, powerUp.y * scaleY),
                 );
             }
             ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -557,6 +621,121 @@ function ArkanoidCanvas({
             previousTime = null;
         }
 
+        function getBallRadius(ball: GameBall): number {
+            if (ball.sizeEffectUntil > elapsedGameTime) {
+                return ballRadius * (ball.sizeEffect === 'grow' ? 1.55 : 0.65);
+            }
+            if (ball.sizeEffect !== null) {
+                ball.sizeEffect = null;
+                ball.sizeEffectUntil = 0;
+            }
+            return ballRadius;
+        }
+
+        function resolveBallCollisions(commonSpeed: number) {
+            for (let pass = 0; pass < 2; pass++) {
+                for (
+                    let firstIndex = 0;
+                    firstIndex < state.balls.length;
+                    firstIndex++
+                ) {
+                    const first = state.balls[firstIndex];
+                    for (
+                        let secondIndex = firstIndex + 1;
+                        secondIndex < state.balls.length;
+                        secondIndex++
+                    ) {
+                        const second = state.balls[secondIndex];
+                        let deltaX = second.x - first.x;
+                        let deltaY = second.y - first.y;
+                        let distance = Math.hypot(deltaX, deltaY);
+                        const minimumDistance =
+                            getBallRadius(first) + getBallRadius(second);
+
+                        if (distance >= minimumDistance) continue;
+
+                        if (distance < 0.001) {
+                            const angle =
+                                ((firstIndex * 31 + secondIndex * 17) %
+                                    360) *
+                                (Math.PI / 180);
+                            deltaX = Math.cos(angle);
+                            deltaY = Math.sin(angle);
+                            distance = 1;
+                        }
+
+                        const normalX = deltaX / distance;
+                        const normalY = deltaY / distance;
+                        const overlap = minimumDistance - distance;
+
+                        first.x -= normalX * overlap * 0.5;
+                        first.y -= normalY * overlap * 0.5;
+                        second.x += normalX * overlap * 0.5;
+                        second.y += normalY * overlap * 0.5;
+
+                        first.x = Math.max(
+                            getBallRadius(first),
+                            Math.min(
+                                gameWidth - getBallRadius(first),
+                                first.x,
+                            ),
+                        );
+                        second.x = Math.max(
+                            getBallRadius(second),
+                            Math.min(
+                                gameWidth - getBallRadius(second),
+                                second.x,
+                            ),
+                        );
+                        first.y = Math.max(
+                            getBallRadius(first),
+                            Math.min(
+                                paddleY - getBallRadius(first),
+                                first.y,
+                            ),
+                        );
+                        second.y = Math.max(
+                            getBallRadius(second),
+                            Math.min(
+                                paddleY - getBallRadius(second),
+                                second.y,
+                            ),
+                        );
+
+                        const relativeX = second.vx - first.vx;
+                        const relativeY = second.vy - first.vy;
+                        const separatingSpeed =
+                            relativeX * normalX + relativeY * normalY;
+
+                        if (separatingSpeed < 0) {
+                            const impulse = -separatingSpeed;
+                            first.vx -= impulse * normalX;
+                            first.vy -= impulse * normalY;
+                            second.vx += impulse * normalX;
+                            second.vy += impulse * normalY;
+                            if (
+                                elapsedGameTime - first.lastCollisionAt > 0.05 &&
+                                elapsedGameTime - second.lastCollisionAt > 0.05
+                            ) {
+                                first.lastCollisionAt = elapsedGameTime;
+                                second.lastCollisionAt = elapsedGameTime;
+                                onBallBounceRef.current();
+                            }
+                        }
+
+                        for (const ball of [first, second]) {
+                            const ballSpeed =
+                                Math.hypot(ball.vx, ball.vy) || 1;
+                            ball.vx =
+                                (ball.vx / ballSpeed) * commonSpeed;
+                            ball.vy =
+                                (ball.vy / ballSpeed) * commonSpeed;
+                        }
+                    }
+                }
+            }
+        }
+
         function draw() {
             const background = ctx.createLinearGradient(
                 0,
@@ -588,6 +767,34 @@ function ArkanoidCanvas({
                 ctx.restore();
             }
 
+            if (powerUp.active) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(
+                    powerUp.x,
+                    powerUp.y,
+                    powerUpRadius,
+                    0,
+                    Math.PI * 2,
+                );
+                ctx.fillStyle =
+                    powerUp.kind === 'grow' ? '#f7c94b' : '#86b7d8';
+                ctx.fill();
+                ctx.strokeStyle =
+                    powerUp.kind === 'grow' ? '#fff3ad' : '#d6efff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.font = '24px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(
+                    powerUp.kind === 'grow' ? '🔍' : '🧪',
+                    powerUp.x,
+                    powerUp.y,
+                );
+                ctx.restore();
+            }
+
             const paddle = ctx.createLinearGradient(
                 state.paddleX - paddleWidth / 2,
                 paddleY,
@@ -611,16 +818,17 @@ function ArkanoidCanvas({
                 ctx.save();
                 ctx.translate(ball.x, ball.y);
                 ctx.rotate(ball.rotation);
+                const currentBallRadius = getBallRadius(ball);
                 const headImage = ball.isPlayerBall
                     ? headImageRef.current
                     : ball.image;
                 if (headImage?.complete && headImage.naturalWidth > 0) {
                     ctx.drawImage(
                         headImage,
-                        -ballRadius,
-                        -ballRadius,
-                        ballRadius * 2,
-                        ballRadius * 2,
+                        -currentBallRadius,
+                        -currentBallRadius,
+                        currentBallRadius * 2,
+                        currentBallRadius * 2,
                     );
                 } else {
                     ctx.fillStyle = '#473323';
@@ -668,6 +876,7 @@ function ArkanoidCanvas({
             let scoreChanged = false;
 
             for (const ball of state.balls) {
+                const currentBallRadius = getBallRadius(ball);
                 const currentSpeed = Math.hypot(ball.vx, ball.vy) || 1;
                 ball.vx = (ball.vx / currentSpeed) * speed;
                 ball.vy = (ball.vy / currentSpeed) * speed;
@@ -675,25 +884,28 @@ function ArkanoidCanvas({
                 ball.x += ball.vx * elapsed;
                 ball.y += ball.vy * elapsed;
 
-                if (ball.x < ballRadius) {
-                    ball.x = ballRadius;
+                if (ball.x < currentBallRadius) {
+                    ball.x = currentBallRadius;
                     ball.vx = Math.abs(ball.vx);
                     ball.rotationDirection *= -1;
-                } else if (ball.x > gameWidth - ballRadius) {
-                    ball.x = gameWidth - ballRadius;
+                    onWallBounceRef.current();
+                } else if (ball.x > gameWidth - currentBallRadius) {
+                    ball.x = gameWidth - currentBallRadius;
                     ball.vx = -Math.abs(ball.vx);
                     ball.rotationDirection *= -1;
+                    onWallBounceRef.current();
                 }
-                if (ball.y < ballRadius) {
-                    ball.y = ballRadius;
+                if (ball.y < currentBallRadius) {
+                    ball.y = currentBallRadius;
                     ball.vy = Math.abs(ball.vy);
                     ball.rotationDirection *= -1;
+                    onWallBounceRef.current();
                 }
 
                 if (
                     bomb.active &&
                     Math.hypot(ball.x - bomb.x, ball.y - bomb.y) <=
-                        ballRadius + bombRadius
+                        currentBallRadius + bombRadius
                 ) {
                     const totalBalls =
                         BALL_SPLIT_COUNTS[
@@ -712,8 +924,8 @@ function ArkanoidCanvas({
                                 Math.floor(Math.random() * otherImages.length)
                             ] ?? headImageRef.current;
                         spawnedBalls.push({
-                            x: ball.x + Math.cos(angle) * ballRadius * 0.6,
-                            y: ball.y + Math.sin(angle) * ballRadius * 0.6,
+                            x: ball.x + Math.cos(angle) * currentBallRadius * 0.6,
+                            y: ball.y + Math.sin(angle) * currentBallRadius * 0.6,
                             vx: Math.cos(angle) * speed,
                             vy: Math.sin(angle) * speed,
                             rotation: Math.random() * Math.PI * 2,
@@ -721,22 +933,36 @@ function ArkanoidCanvas({
                                 Math.random() < 0.5 ? -1 : 1,
                             isPlayerBall: false,
                             image,
+                            sizeEffect: null,
+                            sizeEffectUntil: 0,
+                            lastCollisionAt: 0,
                         });
                     }
                 }
 
+                if (
+                    powerUp.active &&
+                    powerUp.kind !== null &&
+                    Math.hypot(ball.x - powerUp.x, ball.y - powerUp.y) <=
+                        currentBallRadius + powerUpRadius
+                ) {
+                    ball.sizeEffect = powerUp.kind;
+                    ball.sizeEffectUntil = elapsedGameTime + 10;
+                    powerUp.active = false;
+                }
+
                 const withinPaddle =
-                    ball.x + ballRadius >=
+                    ball.x + currentBallRadius >=
                         state.paddleX - paddleWidth / 2 &&
-                    ball.x - ballRadius <=
+                    ball.x - currentBallRadius <=
                         state.paddleX + paddleWidth / 2;
                 if (
                     ball.vy > 0 &&
-                    previousY + ballRadius <= paddleY &&
-                    ball.y + ballRadius >= paddleY &&
+                    previousY + currentBallRadius <= paddleY &&
+                    ball.y + currentBallRadius >= paddleY &&
                     withinPaddle
                 ) {
-                    ball.y = paddleY - ballRadius;
+                    ball.y = paddleY - currentBallRadius;
                     const impact =
                         (ball.x - state.paddleX) / (paddleWidth / 2);
                     const angle = Math.max(-1, Math.min(1, impact)) * 1.05;
@@ -756,10 +982,10 @@ function ArkanoidCanvas({
                 ball.rotation =
                     (ball.rotation +
                         (ball.rotationDirection * speed * elapsed) /
-                            (ballRadius * 1.8)) %
+                            (currentBallRadius * 1.8)) %
                     (Math.PI * 2);
 
-                if (ball.y - ballRadius > gameHeight) {
+                if (ball.y - currentBallRadius > gameHeight) {
                     if (ball.isPlayerBall) {
                         playerBallFell = true;
                         break;
@@ -776,11 +1002,18 @@ function ArkanoidCanvas({
             }
 
             state.balls = [...survivingBalls, ...spawnedBalls];
+            resolveBallCollisions(speed);
             if (!bomb.active) {
                 const shouldSpawn = bomb.hasSpawned
                     ? state.balls.length <= 2
                     : state.score >= 50;
                 if (shouldSpawn) placeBomb();
+            }
+            if (!powerUp.active) {
+                const shouldSpawnPowerUp = powerUp.hasSpawned
+                    ? state.balls.length <= 2
+                    : state.score >= 100;
+                if (shouldSpawnPowerUp) placePowerUp();
             }
             if (scoreChanged) onScoreChangeRef.current(state.score);
             draw();
@@ -1098,6 +1331,7 @@ export default function HeadBreaker({
     const { auth } = usePage().props;
     const [playing, setPlaying] = useState(false);
     const [soundEnabled, setSoundEnabled] = useState(true);
+    const [musicVolume, setMusicVolume] = useState(32);
     const [soundMessage, setSoundMessage] = useState('');
     const [finished, setFinished] = useState(false);
     const [score, setScore] = useState(0);
@@ -1193,6 +1427,18 @@ export default function HeadBreaker({
         }
     }
 
+    function changeMusicVolume(value: number) {
+        setMusicVolume(value);
+        const audio = gameAudioRef.current;
+        if (!audio) return;
+        audio.musicVolume = value / 100;
+        audio.musicGain.gain.setTargetAtTime(
+            soundEnabledRef.current ? audio.musicVolume : 0.0001,
+            audio.context.currentTime,
+            0.05,
+        );
+    }
+
     function toggleGameSound() {
         const enabled = !soundEnabledRef.current;
         soundEnabledRef.current = enabled;
@@ -1215,6 +1461,16 @@ export default function HeadBreaker({
     function handlePaddleBounce() {
         const audio = gameAudioRef.current;
         if (soundEnabledRef.current && audio) playPaddleBounce(audio);
+    }
+
+    function handleWallBounce() {
+        const audio = gameAudioRef.current;
+        if (soundEnabledRef.current && audio) playWallBounce(audio);
+    }
+
+    function handleBallBounce() {
+        const audio = gameAudioRef.current;
+        if (soundEnabledRef.current && audio) playBallBounce(audio);
     }
 
     function handleExplosion() {
@@ -1615,6 +1871,24 @@ export default function HeadBreaker({
                                         <strong>{bestScore}</strong>
                                     </span>
                                 </div>
+                                <label
+                                    className="head-breaker-music-volume"
+                                    title="Atur volume backsound"
+                                >
+                                    <span>Musik</span>
+                                    <input
+                                        type="range"
+                                        min="0"
+                                        max="100"
+                                        value={musicVolume}
+                                        onChange={(event) =>
+                                            changeMusicVolume(
+                                                Number(event.target.value),
+                                            )
+                                        }
+                                        aria-label="Volume backsound"
+                                    />
+                                </label>
                                 <button
                                     className="head-breaker-sound-toggle"
                                     type="button"
@@ -1648,6 +1922,8 @@ export default function HeadBreaker({
                                     onGameOver={gameOver}
                                     onScoreChange={setScore}
                                     onPaddleBounce={handlePaddleBounce}
+                                    onWallBounce={handleWallBounce}
+                                    onBallBounce={handleBallBounce}
                                     onExplosion={handleExplosion}
                                 />
                                 {!playing && (
@@ -1687,13 +1963,6 @@ export default function HeadBreaker({
                                 )}
                             </div>
 
-                            <div className="head-breaker-controls">
-                                <MoveHorizontal size={18} />
-                                <span>
-                                    Geser paddle dengan mouse/touch atau tombol
-                                    panah kiri dan kanan.
-                                </span>
-                            </div>
                             <p className="head-breaker-challenge">
                                 Jika bola lu kena bom, lu harus pertahankan bola
                                 lu yang asli yaa !!

@@ -68,7 +68,7 @@ function isParticipant(auth: unknown): boolean {
 }
 
 function isQuizAvailable(quiz: QuizState): boolean {
-    return quiz.ready && (quiz.question !== null || quiz.completed);
+    return quiz.ready && !quiz.completed && quiz.question !== null;
 }
 
 function millisecondsUntilJakartaMidnight(): number {
@@ -113,6 +113,13 @@ export function CurrentActivityPopup() {
         const timer = window.setTimeout(() => setOpen(false), 3000);
         return () => window.clearTimeout(timer);
     }, [autoClosePaused, open]);
+
+    useEffect(() => {
+        if (quiz?.completed) {
+            setAutoClosePaused(false);
+            setOpen(false);
+        }
+    }, [quiz?.completed]);
 
     useEffect(() => {
         let eligible = document.body.dataset.approvedParticipant === '1';
@@ -386,6 +393,10 @@ export function CurrentActivityPopup() {
             setAnswer('');
             setMessage('');
             window.setTimeout(() => setAnswerResult(null), 1200);
+            if (payload.quiz.completed) {
+                setAutoClosePaused(false);
+                setOpen(false);
+            }
             if (payload.quiz.completed) refreshRank();
         } catch (error) {
             setMessage(
@@ -470,7 +481,8 @@ export function CurrentActivityPopup() {
         </Dialog>
         {!open &&
             quiz?.ready &&
-            (quiz.question !== null || quiz.completed) && (
+            !quiz.completed &&
+            quiz.question !== null && (
                 <button
                     className="quiz-reopen-button"
                     type="button"

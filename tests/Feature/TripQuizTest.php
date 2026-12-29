@@ -100,7 +100,10 @@ class TripQuizTest extends TestCase
             ->assertJsonPath('result.alreadyAnswered', false)
             ->assertJsonPath('result.correctAnswer', null)
             ->assertJsonPath('quiz.myScore', 50)
-            ->assertJsonPath('quiz.myRank', 1);
+            ->assertJsonPath('quiz.myRank', 1)
+            ->assertJsonPath('quiz.todayCorrectCount', 1)
+            ->assertJsonPath('quiz.todayWrongCount', 0)
+            ->assertJsonPath('quiz.todayScore', 50);
 
         $retry = $this->postJson(route('quiz.answer'), [
             'question_id' => $questionId,
@@ -257,6 +260,7 @@ class TripQuizTest extends TestCase
         );
         $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
             ->where('quizQuestions.0.question', 'Pertanyaan baru?')
+            ->where('quizQuestions.0.correctAnswer', 'JaWaBan')
             ->where('quizQuestions.0.hasCorrectAnswer', true)
             ->missing('quizQuestions.0.correct_answer')
             ->missing('quizQuestions.0.answer_hash')
