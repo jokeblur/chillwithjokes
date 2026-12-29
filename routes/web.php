@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\GalleryInteractionController;
 use App\Http\Controllers\GoogleDriveConnectionController;
+use App\Http\Controllers\HeadBreakerController;
 use App\Http\Controllers\PackingController;
 use App\Http\Controllers\PeekController;
 use App\Http\Controllers\RundownController;
@@ -68,6 +69,19 @@ Route::middleware('auth')->get('menunggu-persetujuan', function (Request $reques
 })->name('approval.pending');
 
 Route::middleware(['auth', 'trip.approved'])->group(function () {
+    Route::get('head-breaker', [HeadBreakerController::class, 'index'])->name('head-breaker.index');
+    Route::post('head-breaker/skor', [HeadBreakerController::class, 'saveScore'])
+        ->middleware('throttle:10,1')->name('head-breaker.score');
+    Route::get('head-breaker/leaderboard', [HeadBreakerController::class, 'leaderboardData'])
+        ->name('head-breaker.leaderboard');
+    Route::post('head-breaker/foto', [HeadBreakerController::class, 'saveHead'])
+        ->middleware('throttle:5,1')->name('head-breaker.head');
+    Route::delete('head-breaker/karakter/{character}', [HeadBreakerController::class, 'destroyCharacter'])
+        ->whereNumber('character')->name('head-breaker.character.destroy');
+    Route::post('head-breaker/karakter/pilih', [HeadBreakerController::class, 'selectCharacter'])
+        ->middleware('throttle:20,1')->name('head-breaker.character.select');
+    Route::get('head-breaker/karakter/{character}', [HeadBreakerController::class, 'image'])
+        ->name('head-breaker.character-image');
     Route::get('kegiatan-saat-ini', [DashboardController::class, 'currentActivities'])
         ->middleware('role:peserta')->name('activities.current');
     Route::post('galeri', [GalleryController::class, 'store'])->name('gallery.store');

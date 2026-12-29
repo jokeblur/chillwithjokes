@@ -17,6 +17,13 @@
     gap: 0.45rem;
 }
 
+.trip-music-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+}
+
 .trip-music-toggle {
     display: inline-flex;
     width: 3rem;
@@ -70,12 +77,21 @@
     opacity: 0.55;
 }
 
+.trip-music-game-link {
+    display: none;
+}
+
 .trip-music-toggle:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 2px;
 }
 
 .trip-music-next:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.trip-music-game-link:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 2px;
 }
@@ -151,6 +167,27 @@
 
     .trip-music-track-info {
         max-width: min(10rem, calc(100vw - 6.5rem));
+    }
+}
+
+@media (max-width: 760px) {
+    .trip-music-game-link {
+        display: inline-flex;
+        width: 2.4rem;
+        height: 2.4rem;
+        align-items: center;
+        justify-content: center;
+        color: #fffefa;
+        background: rgb(13 67 44 / 92%);
+        border: 1px solid rgb(255 255 255 / 28%);
+        border-radius: 999px;
+        box-shadow: 0 8px 24px rgb(13 67 44 / 24%);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+    }
+
+    .trip-music-game-link:hover {
+        background: rgb(40 93 70 / 96%);
     }
 }
 

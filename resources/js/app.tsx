@@ -35,6 +35,7 @@ void createInertiaApp({
         switch (true) {
             case name === 'welcome' ||
                 name === 'dashboard' ||
+                name === 'head-breaker' ||
                 name === 'rundown' ||
                 name === 'packing' ||
                 name === 'trip-info' ||

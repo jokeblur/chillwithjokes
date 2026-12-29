@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
+    Gamepad2,
     Home,
     Images,
     Luggage,
@@ -35,6 +36,7 @@ export function TripNavigation({
     hasTrip: boolean;
     current:
         | 'dashboard'
+        | 'game'
         | 'rundown'
         | 'packing'
         | 'info'
@@ -64,6 +66,16 @@ export function TripNavigation({
                 >
                     <Images size={19} />
                     <span>Galeri</span>
+                </Link>
+            )}
+            {hasTrip && auth.user?.is_approved && !mobile && (
+                <Link
+                    href="/head-breaker"
+                    className={current === 'game' ? 'trip-nav-active' : ''}
+                    aria-current={current === 'game' ? 'page' : undefined}
+                >
+                    <Gamepad2 size={19} />
+                    <span>Head Breaker</span>
                 </Link>
             )}
             {hasTrip && (

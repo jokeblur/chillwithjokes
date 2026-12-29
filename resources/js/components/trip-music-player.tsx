@@ -1,5 +1,5 @@
-import { usePage } from '@inertiajs/react';
-import { Play, SkipForward, Square } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import { Gamepad2, Play, SkipForward, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import '../../css/trip-music-player.css';
 
@@ -39,7 +39,9 @@ function isPlaylist(value: unknown): value is MusicTrack[] {
 }
 
 export function TripMusicPlayer() {
-    const { canHearTripMusic } = usePage().props;
+    const page = usePage();
+    const { auth, canHearTripMusic } = page.props;
+    const isHeadBreakerPage = page.url.split('?')[0] === '/head-breaker';
     const audioRef = useRef<HTMLAudioElement>(null);
     const playlistReadyRef = useRef(false);
     const pendingAutoplayRef = useRef(false);
@@ -248,7 +250,7 @@ export function TripMusicPlayer() {
         void playTrack((currentTrackIndex + 1) % tracks.length);
     }
 
-    if (!canHearTripMusic) return null;
+    if (!canHearTripMusic || isHeadBreakerPage) return null;
 
     return (
         <aside
@@ -273,48 +275,60 @@ export function TripMusicPlayer() {
                     console.error('File musik perjalanan gagal dimuat.');
                 }}
             />
-            <div className="trip-music-controls">
-                <button
-                    className="trip-music-toggle"
-                    type="button"
-                    disabled={!playlistReady}
-                    onClick={() => {
-                        if (isPlaying) stop();
-                        else void play();
-                    }}
-                    aria-label={
-                        isPlaying
-                            ? 'Hentikan musik perjalanan'
-                            : 'Putar musik perjalanan'
-                    }
-                >
-                    {isPlaying ? (
-                        <Square
-                            size={18}
+            <div className="trip-music-actions">
+                <div className="trip-music-controls">
+                    <button
+                        className="trip-music-toggle"
+                        type="button"
+                        disabled={!playlistReady}
+                        onClick={() => {
+                            if (isPlaying) stop();
+                            else void play();
+                        }}
+                        aria-label={
+                            isPlaying
+                                ? 'Hentikan musik perjalanan'
+                                : 'Putar musik perjalanan'
+                        }
+                    >
+                        {isPlaying ? (
+                            <Square
+                                size={18}
+                                fill="currentColor"
+                                aria-hidden="true"
+                            />
+                        ) : (
+                            <Play
+                                size={19}
+                                fill="currentColor"
+                                aria-hidden="true"
+                            />
+                        )}
+                    </button>
+                    <button
+                        className="trip-music-next"
+                        type="button"
+                        onClick={nextTrack}
+                        disabled={tracks.length < 2 || !playlistReady}
+                        aria-label="Putar lagu berikutnya"
+                    >
+                        <SkipForward
+                            size={17}
                             fill="currentColor"
                             aria-hidden="true"
                         />
-                    ) : (
-                        <Play
-                            size={19}
-                            fill="currentColor"
-                            aria-hidden="true"
-                        />
-                    )}
-                </button>
-                <button
-                    className="trip-music-next"
-                    type="button"
-                    onClick={nextTrack}
-                    disabled={tracks.length < 2 || !playlistReady}
-                    aria-label="Putar lagu berikutnya"
-                >
-                    <SkipForward
-                        size={17}
-                        fill="currentColor"
-                        aria-hidden="true"
-                    />
-                </button>
+                    </button>
+                </div>
+                {auth.user?.is_approved && (
+                    <Link
+                        href="/head-breaker"
+                        className="trip-music-game-link"
+                        aria-label="Buka game Head Breaker"
+                        title="Head Breaker"
+                    >
+                        <Gamepad2 size={18} aria-hidden="true" />
+                    </Link>
+                )}
             </div>
             {trackInfo && (
                 <div
