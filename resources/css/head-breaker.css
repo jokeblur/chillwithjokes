@@ -79,6 +79,103 @@
     line-height: 1;
 }
 
+.head-breaker-level {
+    display: grid;
+    min-width: 72px;
+    place-items: center;
+    gap: 1px;
+    padding: 7px 10px;
+    color: #5d7567;
+    background: #edf3eb;
+    border-radius: 12px;
+}
+
+.head-breaker-level span {
+    font-size: 8px;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+}
+
+.head-breaker-level strong {
+    color: #254e3b;
+    font-size: 18px;
+    line-height: 1;
+}
+
+.head-breaker-level small {
+    color: #a33c35;
+    font-size: 11px;
+    font-weight: 850;
+}
+
+.head-breaker-level-picker {
+    display: grid;
+    gap: 3px;
+    color: #66756b;
+    font-size: 8px;
+    font-weight: 850;
+}
+
+.head-breaker-level-picker select {
+    min-height: 34px;
+    padding: 5px 28px 5px 8px;
+    color: #315d46;
+    background: #edf3eb;
+    border: 1px solid #c9d6c9;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.head-breaker-support-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.head-breaker-support-choice {
+    display: grid;
+    min-height: 96px;
+    place-items: center;
+    gap: 5px;
+    padding: 8px;
+    color: #526253;
+    background: #f8f7f1;
+    border: 1px solid #e2dfd4;
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.head-breaker-support-choice.is-selected {
+    color: #315d46;
+    background: #edf3eb;
+    border-color: #315d46;
+}
+
+.head-breaker-support-choice img,
+.head-breaker-support-choice > span {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    font-size: 38px;
+}
+
+.head-breaker-support-choice strong {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 10px;
+    text-overflow: ellipsis;
+}
+
+.head-breaker-support-status {
+    margin: 10px 0;
+    color: #66756b;
+    font-size: 11px;
+    text-align: center;
+}
+
 .head-breaker-best-score {
     display: flex;
     align-items: center;
@@ -261,6 +358,27 @@
     border-radius: 10px;
     font-size: 10px;
     line-height: 1.45;
+}
+
+.head-breaker-challenge-bomb {
+    color: #8f352f;
+    background: #fff0ed;
+}
+
+.head-breaker-challenge-grow {
+    color: #7a601e;
+    background: #fff4c9;
+}
+
+.head-breaker-challenge-shrink {
+    color: #32698a;
+    background: #eaf6fd;
+}
+
+.head-breaker-challenge-level {
+    color: #315d46;
+    background: #edf7ef;
+    border: 1px solid #c9dbc9;
 }
 
 .head-breaker-message {

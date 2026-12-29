@@ -75,7 +75,7 @@ export function TripNavigation({
                     aria-current={current === 'game' ? 'page' : undefined}
                 >
                     <Gamepad2 size={19} />
-                    <span>Head Breaker</span>
+                    <span>Kapalo Batu</span>
                 </Link>
             )}
             {hasTrip && (
