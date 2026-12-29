@@ -15,11 +15,14 @@ use Illuminate\Support\Facades\Hash;
 /**
  * @phpstan-type QuizSnapshot array{
  *     date: string,
- *     question: array{id: int<0, max>, question: string, type: string, options: array<string, string>|null}|null,
+ *     question: array{id: int<0, max>, question: string, type: string, difficulty: string, points: int, options: array<string, string>|null}|null,
  *     attempt: array{isCorrect: bool, score: int<0, max>}|null,
  *     questionNumber: int|null,
  *     answeredCount: int,
  *     totalQuestions: int,
+ *     releasedQuestionCount: int,
+ *     nextReleaseLabel: string|null,
+ *     nextReleaseAt: string|null,
  *     ready: bool,
  *     completed: bool,
  *     myScore: int,
@@ -29,7 +32,10 @@ use Illuminate\Support\Facades\Hash;
  */
 class TripQuiz
 {
-    public const DAILY_QUESTION_COUNT = 6;
+    public const DAILY_QUESTION_COUNT = 14;
+
+    private const RELEASE_HOURS = [7, 9, 11, 13, 15, 17, 19];
+    private const QUESTIONS_PER_RELEASE = 2;
 
     public const MIN_ACTIVE_QUESTION_POOL = 50;
 
@@ -38,18 +44,26 @@ class TripQuiz
      */
     public function snapshot(Trip $trip, User $user): array
     {
-        $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
-        if (! $this->hasStarted($trip, $date)) {
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        $date = $this->quizDate($now);
+        if (
+            ! $this->isQuizActive($trip, $now->toDateString())
+            || ! $this->isQuizActive($trip, $date)
+        ) {
             return $this->formatState($trip, $user, $date, null, null, null, 0, false, false);
         }
 
         $assignments = $this->dailyQuestions($trip, $user, $date);
         $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
         $ready = $assignments->count() === self::DAILY_QUESTION_COUNT;
-        $current = $ready
-            ? $assignments->first(fn (TripQuizUserDailyQuestion $assignment): bool => ! $attempts->has($assignment->question_id))
-            : null;
+        $releasedCount = $ready ? $this->releasedQuestionCount($now) : 0;
+        $current = $assignments
+            ->filter(fn (TripQuizUserDailyQuestion $assignment): bool =>
+                (int) $assignment->position <= $releasedCount
+                && ! $attempts->has($assignment->question_id))
+            ->first();
         $answeredCount = $attempts->count();
+        $completed = $ready && $answeredCount === self::DAILY_QUESTION_COUNT;
 
         return $this->formatState(
             $trip,
@@ -60,7 +74,7 @@ class TripQuiz
             $current ? (int) $current->position : null,
             $answeredCount,
             $ready,
-            $ready && $current === null,
+            $completed,
         );
     }
 
@@ -69,7 +83,8 @@ class TripQuiz
      */
     public function leaderboard(Trip $trip): array
     {
-        if (! $this->hasStarted($trip, CarbonImmutable::now('Asia/Jakarta')->toDateString())) {
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        if (! $this->isQuizActive($trip, $now->toDateString())) {
             return [];
         }
 
@@ -84,9 +99,17 @@ class TripQuiz
      */
     public function answer(Trip $trip, User $user, int $questionId, string $answer): array
     {
-        $date = CarbonImmutable::now('Asia/Jakarta')->toDateString();
-        if (! $this->hasStarted($trip, $date)) {
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        $calendarDate = $now->toDateString();
+        $date = $this->quizDate($now);
+        if (! $this->hasStarted($trip, $calendarDate)) {
             abort(409, 'Kuis belum dimulai sampai hari pertama perjalanan.');
+        }
+        if ($this->hasEnded($trip, $calendarDate)) {
+            abort(409, 'Kuis sudah berakhir karena perjalanan telah selesai.');
+        }
+        if (! $this->isQuizActive($trip, $date)) {
+            abort(409, 'Kuis baru tersedia mulai pukul 07.00 pada hari pertama perjalanan.');
         }
 
         $assignments = $this->dailyQuestions($trip, $user, $date);
@@ -102,8 +125,15 @@ class TripQuiz
         }
 
         $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
+        $releasedCount = $this->releasedQuestionCount($now);
         $existingAttempt = $attempts->get($questionId);
         if ($existingAttempt instanceof TripQuizAttempt) {
+            $next = $assignments
+                ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
+                    (int) $entry->position <= $releasedCount
+                    && ! $attempts->has($entry->question_id))
+                ->first();
+
             return [
                 'result' => [
                     'isCorrect' => $existingAttempt->is_correct,
@@ -117,9 +147,9 @@ class TripQuiz
                     $trip,
                     $user,
                     $date,
-                    $assignment->question,
-                    $existingAttempt,
-                    (int) $assignment->position,
+                    $next?->question,
+                    null,
+                    $next ? (int) $next->position : null,
                     $attempts->count(),
                     true,
                     $attempts->count() === self::DAILY_QUESTION_COUNT,
@@ -127,9 +157,11 @@ class TripQuiz
             ];
         }
 
-        $current = $assignments->first(
-            fn (TripQuizUserDailyQuestion $entry): bool => ! $attempts->has($entry->question_id),
-        );
+        $current = $assignments
+            ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
+                (int) $entry->position <= $releasedCount
+                && ! $attempts->has($entry->question_id))
+            ->first();
         if ($current === null || $current->question_id !== $questionId) {
             abort(409, 'Jawab pertanyaan yang sedang ditampilkan terlebih dahulu.');
         }
@@ -137,7 +169,7 @@ class TripQuiz
         $question = $assignment->question;
         $normalized = $this->normalizeAnswer($answer);
         $isCorrect = Hash::check($normalized, $question->answer_hash);
-        $score = $isCorrect ? 10 : 0;
+        $score = $isCorrect ? $this->pointsForDifficulty($question->difficulty) : 0;
         $inserted = DB::table('trip_quiz_attempts')->insertOrIgnore([
             'trip_id' => $trip->id,
             'question_id' => $question->id,
@@ -156,6 +188,11 @@ class TripQuiz
             ->firstOrFail();
         $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
         $answeredCount = $attempts->count();
+        $next = $assignments
+            ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
+                (int) $entry->position <= $releasedCount
+                && ! $attempts->has($entry->question_id))
+            ->first();
 
         return [
             'result' => [
@@ -170,9 +207,9 @@ class TripQuiz
                 $trip,
                 $user,
                 $date,
-                $question,
-                $attempt,
-                (int) $assignment->position,
+                $next?->question,
+                null,
+                $next ? (int) $next->position : null,
                 $answeredCount,
                 true,
                 $answeredCount === self::DAILY_QUESTION_COUNT,
@@ -294,7 +331,10 @@ class TripQuiz
         bool $ready,
         bool $completed,
     ): array {
-        $quizStarted = $this->hasStarted($trip, $date);
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        $quizStarted = $this->isQuizActive($trip, $now->toDateString())
+            && $this->isQuizActive($trip, $date);
+        $nextReleaseAt = $this->nextReleaseAt($trip, $now);
         $ranking = $this->ranking($trip);
         $userRank = $quizStarted
             ? $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id)
@@ -306,6 +346,8 @@ class TripQuiz
                 'id' => $question->id,
                 'question' => $question->question,
                 'type' => $question->type,
+                'difficulty' => $question->difficulty,
+                'points' => $this->pointsForDifficulty($question->difficulty),
                 'options' => $question->options,
             ] : null,
             'attempt' => $attempt ? [
@@ -315,6 +357,9 @@ class TripQuiz
             'questionNumber' => $questionNumber,
             'answeredCount' => $answeredCount,
             'totalQuestions' => self::DAILY_QUESTION_COUNT,
+            'releasedQuestionCount' => $quizStarted ? $this->releasedQuestionCount($now) : 0,
+            'nextReleaseLabel' => $this->nextReleaseLabel($nextReleaseAt, $now),
+            'nextReleaseAt' => $nextReleaseAt?->toIso8601String(),
             'ready' => $ready,
             'completed' => $completed,
             'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
@@ -398,8 +443,88 @@ class TripQuiz
         return hash('sha256', $normalized);
     }
 
+    private function pointsForDifficulty(string $difficulty): int
+    {
+        return match ($difficulty) {
+            'medium' => 100,
+            'hard' => 150,
+            default => 50,
+        };
+    }
+
     private function hasStarted(Trip $trip, string $date): bool
     {
         return $date >= $trip->start_date->toDateString();
+    }
+
+    private function hasEnded(Trip $trip, string $date): bool
+    {
+        return $date > $trip->end_date->toDateString();
+    }
+
+    private function isQuizActive(Trip $trip, string $date): bool
+    {
+        return $this->hasStarted($trip, $date) && ! $this->hasEnded($trip, $date);
+    }
+
+    private function releasedQuestionCount(CarbonImmutable $now): int
+    {
+        if ($now->hour < self::RELEASE_HOURS[0]) {
+            return self::DAILY_QUESTION_COUNT;
+        }
+
+        $released = 0;
+
+        foreach (self::RELEASE_HOURS as $hour) {
+            if ($now->hour >= $hour) {
+                $released += self::QUESTIONS_PER_RELEASE;
+            }
+        }
+
+        return $released;
+    }
+
+    private function nextReleaseAt(Trip $trip, CarbonImmutable $now): ?CarbonImmutable
+    {
+        $date = $now->toDateString() < $trip->start_date->toDateString()
+            ? $trip->start_date->toDateString()
+            : $now->toDateString();
+        $lastDate = $trip->end_date->toDateString();
+
+        while ($date <= $lastDate) {
+            foreach (self::RELEASE_HOURS as $hour) {
+                $release = CarbonImmutable::parse($date, 'Asia/Jakarta')->setTime($hour, 0);
+                if ($release->greaterThan($now)) {
+                    return $release;
+                }
+            }
+
+            $date = CarbonImmutable::parse($date, 'Asia/Jakarta')->addDay()->toDateString();
+        }
+
+        return null;
+    }
+
+    private function nextReleaseLabel(?CarbonImmutable $nextReleaseAt, CarbonImmutable $now): ?string
+    {
+        if ($nextReleaseAt === null) {
+            return null;
+        }
+
+        $daysAway = (int) $now->startOfDay()->diffInDays($nextReleaseAt->startOfDay());
+        $prefix = match ($daysAway) {
+            0 => '',
+            1 => 'Besok, ',
+            default => $nextReleaseAt->format('d/m').' ',
+        };
+
+        return $prefix.$nextReleaseAt->format('H.i').' WIB';
+    }
+
+    private function quizDate(CarbonImmutable $now): string
+    {
+        return $now->hour < self::RELEASE_HOURS[0]
+            ? $now->subDay()->toDateString()
+            : $now->toDateString();
     }
 }

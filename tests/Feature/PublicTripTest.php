@@ -45,6 +45,18 @@ class PublicTripTest extends TestCase
         $this->post(route('peek.enter'), ['answer' => 'test'])->assertSessionHasErrors('challenge');
     }
 
+    public function test_bus_driver_can_open_readonly_rundown_without_login(): void
+    {
+        $this->get(route('rundown.bus-driver'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('rundown')
+                ->where('trip.busDriverView', true)
+                ->where('trip.canCheck', false)
+                ->has('trip.checklistUsers', 0)
+                ->etc());
+    }
+
     public function test_admin_configures_question_and_guests_can_only_view_after_a_correct_answer(): void
     {
         $trip = Trip::firstOrFail();

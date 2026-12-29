@@ -16,8 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $type
  * @property array<string, string>|null $options
  * @property bool $is_active
+ * @property string $difficulty
  */
-#[Fillable(['trip_id', 'question', 'answer_hash', 'correct_answer', 'is_active', 'type', 'options'])]
+#[Fillable(['trip_id', 'question', 'answer_hash', 'correct_answer', 'is_active', 'type', 'options', 'difficulty'])]
 #[Hidden(['answer_hash', 'correct_answer'])]
 class TripQuizQuestion extends Model
 {

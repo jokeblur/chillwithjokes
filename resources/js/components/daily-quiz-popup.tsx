@@ -8,12 +8,17 @@ export type QuizState = {
         id: number;
         question: string;
         type: 'essay' | 'multiple_choice';
+        difficulty: 'easy' | 'medium' | 'hard';
+        points: number;
         options: Record<string, string> | null;
     } | null;
     attempt: { isCorrect: boolean; score: number } | null;
     questionNumber: number | null;
     answeredCount: number;
     totalQuestions: number;
+    releasedQuestionCount: number;
+    nextReleaseLabel: string | null;
+    nextReleaseAt: string | null;
     ready: boolean;
     completed: boolean;
     leaderboard: { rank: number; name: string; score: number }[];
@@ -58,6 +63,15 @@ export function isQuizState(value: unknown): value is QuizState {
         typeof value.answeredCount !== 'number' ||
         !('totalQuestions' in value) ||
         typeof value.totalQuestions !== 'number' ||
+        !('releasedQuestionCount' in value) ||
+        typeof value.releasedQuestionCount !== 'number' ||
+        !('nextReleaseLabel' in value) ||
+        (value.nextReleaseLabel !== null &&
+            typeof value.nextReleaseLabel !== 'string') ||
+        !('nextReleaseAt' in value) ||
+        (value.nextReleaseAt !== null &&
+            (typeof value.nextReleaseAt !== 'string' ||
+                !Number.isFinite(Date.parse(value.nextReleaseAt)))) ||
         !('ready' in value) ||
         typeof value.ready !== 'boolean' ||
         !('completed' in value) ||
@@ -79,6 +93,12 @@ export function isQuizState(value: unknown): value is QuizState {
             'type' in value.question &&
             (value.question.type === 'essay' ||
                 value.question.type === 'multiple_choice') &&
+            'difficulty' in value.question &&
+            (value.question.difficulty === 'easy' ||
+                value.question.difficulty === 'medium' ||
+                value.question.difficulty === 'hard') &&
+            'points' in value.question &&
+            typeof value.question.points === 'number' &&
             'options' in value.question &&
             (value.question.options === null ||
                 (typeof value.question.options === 'object' &&
@@ -116,6 +136,7 @@ export function DailyQuizContent({
     submitting,
     message,
     onAnswerChange,
+    onInteraction,
     onSubmit,
     onOpenLeaderboard,
 }: {
@@ -125,29 +146,57 @@ export function DailyQuizContent({
     submitting: boolean;
     message: string;
     onAnswerChange: (answer: string) => void;
+    onInteraction: () => void;
     onSubmit: (event: FormEvent<HTMLFormElement>) => void;
     onOpenLeaderboard: () => void;
 }) {
     if (!quiz?.ready || (!quiz.question && !quiz.completed)) return null;
 
     return (
-        <section className="daily-quiz-section">
+        <section
+            className="daily-quiz-section"
+            onFocusCapture={onInteraction}
+            onPointerDownCapture={onInteraction}
+        >
             <p className="trip-overline">
                 {quiz.question
-                    ? `SOAL ${quiz.questionNumber}/${quiz.totalQuestions} · 10 POIN`
+                    ? `SOAL ${quiz.questionNumber}/${quiz.totalQuestions} · ${quiz.question.points} POIN`
                     : 'TANTANGAN HARIAN SELESAI'}
             </p>
             <h2 className="quiz-popup-title">Kuis perjalanan hari ini</h2>
             <p className="quiz-popup-description">
                 {quiz.question
-                    ? 'Satu soal tersedia setiap kali kamu membuka aplikasi. Soal yang belum dijawab akan tetap menunggu.'
+                    ? 'Dua soal baru muncul setiap 2 jam mulai 07.00 sampai 19.00. Soal belum dijawab tetap menumpuk dan hangus pukul 07.00 hari berikutnya.'
                     : 'Pertanyaan harianmu hari ini sudah habis. Sampai besok!'}
             </p>
+            <div className="quiz-quota-summary" aria-label="Ringkasan jatah kuis">
+                <p>
+                    Kamu sudah menjawab{' '}
+                    <strong>
+                        {quiz.answeredCount}/{quiz.totalQuestions}
+                    </strong>{' '}
+                    pertanyaan.
+                </p>
+                <p>
+                    Jatah pertanyaanmu:{' '}
+                    <strong>
+                        {Math.max(quiz.totalQuestions - quiz.answeredCount, 0)}
+                    </strong>
+                </p>
+                <p>
+                    Pertanyaan akan muncul pada:{' '}
+                    <strong>
+                        {quiz.nextReleaseLabel ?? 'Tidak ada jadwal berikutnya'}
+                    </strong>
+                </p>
+            </div>
             {quiz.question ? (
                 <>
-                    <h3 className="quiz-popup-question">
-                        {quiz.question.question}
-                    </h3>
+                    {!result && (
+                        <h3 className="quiz-popup-question">
+                            {quiz.question.question}
+                        </h3>
+                    )}
                     {result ? (
                         <div
                             className={`quiz-answer-feedback ${result.isCorrect ? 'quiz-answer-feedback-correct' : 'quiz-answer-feedback-incorrect'}`}

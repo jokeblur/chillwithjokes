@@ -27,14 +27,15 @@ class TripQuizQuestionController extends Controller
         $questionsSheet->fromArray([[
             'Pertanyaan',
             'Jenis',
+            'Tingkat Kesulitan',
             'Jawaban',
             'A',
             'B',
             'C',
         ]]);
-        $questionsSheet->getStyle('A1:F1')->getFont()->setBold(true);
+        $questionsSheet->getStyle('A1:G1')->getFont()->setBold(true);
         $questionsSheet->freezePane('A2');
-        $questionsSheet->getAutoFilter()->setRange('A1:F1');
+        $questionsSheet->getAutoFilter()->setRange('A1:G1');
 
         $instructionsSheet = $spreadsheet->createSheet();
         $instructionsSheet->setTitle('Petunjuk');
@@ -44,13 +45,14 @@ class TripQuizQuestionController extends Controller
             ['Jenis soal', 'Kolom Jawaban', 'Kolom A, B, dan C'],
             ['Esai', 'Isi teks jawaban benar', 'Kosongkan'],
             ['Pilihan Ganda', 'Isi huruf A/B/C yang benar', 'Isi semua pilihan'],
+            ['Tingkat Kesulitan', 'Gampang / Sedang / Sulit', 'Kosongkan = Gampang'],
             ['Contoh esai', 'Sebutkan warna langit cerah.', 'Biru'],
             ['Contoh pilihan ganda', 'Ibu kota Indonesia?', 'B', 'Jakarta', 'Bandung', 'Surabaya'],
             ['Contoh pada sheet ini hanya panduan dan tidak ikut diimpor.'],
         ]);
         $instructionsSheet->getStyle('A1:F1')->getFont()->setBold(true);
         $instructionsSheet->getColumnDimension('A')->setWidth(28);
-        foreach (['B', 'C', 'D', 'E', 'F'] as $column) {
+        foreach (['B', 'C', 'D', 'E', 'F', 'G'] as $column) {
             $instructionsSheet->getColumnDimension($column)->setWidth(32);
         }
         $spreadsheet->setActiveSheetIndex(0);
@@ -69,6 +71,7 @@ class TripQuizQuestionController extends Controller
             'question' => ['required', 'string', 'max:255'],
             'answer' => ['required', 'string', 'max:200', 'regex:/[^\s\p{Z}]/u'],
             'type' => ['sometimes', 'required', 'in:essay,multiple_choice'],
+            'difficulty' => ['sometimes', 'required', 'in:easy,medium,hard'],
             'options' => ['required_if:type,multiple_choice', 'array'],
             'options.A' => ['required_if:type,multiple_choice', 'nullable', 'string', 'max:200'],
             'options.B' => ['required_if:type,multiple_choice', 'nullable', 'string', 'max:200'],
@@ -77,12 +80,13 @@ class TripQuizQuestionController extends Controller
 
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
         $type = $data['type'] ?? 'essay';
+        $difficulty = $data['difficulty'] ?? 'easy';
         $options = $type === 'multiple_choice' ? ($data['options'] ?? null) : null;
         if (! is_string($data['question']) || ! is_string($data['answer']) || ! is_string($type)
             || ($options !== null && ! is_array($options))) {
             throw ValidationException::withMessages(['question' => 'Data pertanyaan tidak valid.']);
         }
-        $this->createQuestion($trip, $data['question'], $data['answer'], $type, $options);
+        $this->createQuestion($trip, $data['question'], $data['answer'], $type, $options, $difficulty);
 
         return to_route('dashboard');
     }
@@ -95,6 +99,7 @@ class TripQuizQuestionController extends Controller
             'answer' => ['nullable', 'required_if:type,multiple_choice', 'string', 'max:200', 'regex:/[^\s\p{Z}]/u'],
             'is_active' => ['required', 'boolean'],
             'type' => ['sometimes', 'required', 'in:essay,multiple_choice'],
+            'difficulty' => ['sometimes', 'required', 'in:easy,medium,hard'],
             'options' => ['required_if:type,multiple_choice', 'array'],
             'options.A' => ['required_if:type,multiple_choice', 'nullable', 'string', 'max:200'],
             'options.B' => ['required_if:type,multiple_choice', 'nullable', 'string', 'max:200'],
@@ -111,6 +116,9 @@ class TripQuizQuestionController extends Controller
         $record->question = $data['question'];
         $record->is_active = $data['is_active'];
         $type = $data['type'] ?? $record->type;
+        if (isset($data['difficulty'])) {
+            $record->difficulty = $data['difficulty'];
+        }
         if (isset($data['type'])) {
             $record->type = $type;
             $record->options = $type === 'multiple_choice' ? $data['options'] : null;
@@ -186,6 +194,7 @@ class TripQuizQuestionController extends Controller
             $headers[$column] = match ($header) {
                 'pertanyaan', 'question' => 'question',
                 'jenis', 'type' => 'type',
+                'tingkat kesulitan', 'tingkat', 'difficulty', 'level' => 'difficulty',
                 'jawaban', 'jawaban benar', 'answer' => 'answer',
                 'a', 'opsi a', 'option a' => 'A',
                 'b', 'opsi b', 'option b' => 'B',
@@ -241,6 +250,10 @@ class TripQuizQuestionController extends Controller
             if ($type === null) {
                 throw ValidationException::withMessages(['file' => "Jenis soal di baris {$rowNumber} harus Esai atau Pilihan Ganda."]);
             }
+            $difficulty = $this->normalizeDifficulty($values['difficulty'] ?? '');
+            if ($difficulty === null) {
+                throw ValidationException::withMessages(['file' => "Tingkat kesulitan di baris {$rowNumber} harus Gampang, Sedang, atau Sulit."]);
+            }
 
             $question = $values['question'] ?? '';
             $answer = $values['answer'] ?? '';
@@ -270,6 +283,7 @@ class TripQuizQuestionController extends Controller
                 'answer' => $answer,
                 'type' => $type,
                 'options' => $options,
+                'difficulty' => $difficulty,
             ];
         }
 
@@ -286,6 +300,7 @@ class TripQuizQuestionController extends Controller
                     $question['answer'],
                     $question['type'],
                     $question['options'],
+                    $question['difficulty'],
                 );
             }
         });
@@ -294,7 +309,7 @@ class TripQuizQuestionController extends Controller
     }
 
     /** @param array<array-key, mixed>|null $options */
-    private function createQuestion(Trip $trip, string $question, string $answer, string $type, ?array $options): void
+    private function createQuestion(Trip $trip, string $question, string $answer, string $type, ?array $options, string $difficulty = 'easy'): void
     {
         if ($type === 'multiple_choice') {
             if ($options === null) {
@@ -313,6 +328,7 @@ class TripQuizQuestionController extends Controller
             'is_active' => true,
             'type' => $type,
             'options' => $options,
+            'difficulty' => $difficulty,
         ]);
     }
 
@@ -374,6 +390,21 @@ class TripQuizQuestionController extends Controller
         return match (mb_strtolower(trim($type))) {
             'esai', 'essay' => 'essay',
             'pilihan ganda', 'pilihan_ganda', 'multiple choice', 'multiple_choice', 'pg' => 'multiple_choice',
+            default => null,
+        };
+    }
+
+    private function normalizeDifficulty(string $difficulty): ?string
+    {
+        $difficulty = mb_strtolower(trim($difficulty));
+        if ($difficulty === '') {
+            return 'easy';
+        }
+
+        return match ($difficulty) {
+            'gampang', 'mudah', 'easy' => 'easy',
+            'sedang', 'medium', 'intermediate' => 'medium',
+            'sulit', 'hard', 'susah' => 'hard',
             default => null,
         };
     }

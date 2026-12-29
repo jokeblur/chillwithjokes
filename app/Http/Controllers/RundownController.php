@@ -18,6 +18,16 @@ class RundownController extends Controller
 {
     public function index(Request $request): Response
     {
+        return $this->render($request);
+    }
+
+    public function busDriver(Request $request): Response
+    {
+        return $this->render($request);
+    }
+
+    private function render(Request $request): Response
+    {
         $trip = $this->trip();
         $user = $request->user();
         $days = $trip->days()->where('day_number', '>', 0)->with([
@@ -30,6 +40,7 @@ class RundownController extends Controller
             'trip' => [
                 'id' => $trip->id,
                 'name' => $trip->name,
+                'busDriverView' => $request->routeIs('rundown.bus-driver'),
                 'canCheck' => $user?->can('check-activities') ?? false,
                 'checklistUsers' => $user?->can('manage-trip')
                     ? User::query()->select(['id', 'name', 'email', 'role', 'can_check_activities', 'is_approved'])

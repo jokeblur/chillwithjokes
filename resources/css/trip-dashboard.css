@@ -131,6 +131,11 @@
     margin-left: 238px;
     padding: 0 42px;
 }
+.bus-driver-view .trip-main {
+    width: 100%;
+    max-width: 1600px;
+    margin: 0 auto;
+}
 .trip-topbar {
     display: flex;
     min-height: 95px;

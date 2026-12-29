@@ -162,7 +162,7 @@ function RankInfoDialog() {
                                 Harus pernah meraih Si Paling Aktif atau Si
                                 Paling Eksis terlebih dahulu. Setelah terbuka,
                                 akses Jenius tetap tersimpan. Gelar diberikan
-                                jika semua 6 soal kuis hari itu dijawab. Kuis
+                                jika semua soal aktif kuis hari itu dijawab. Kuis
                                 dimulai pada Hari H; gelar dilepas pada hari
                                 berikutnya jika semua soal hari itu tidak
                                 dijawab.
@@ -198,6 +198,7 @@ type QuizQuestion = {
     id: number;
     question: string;
     type: 'essay' | 'multiple_choice';
+    difficulty: 'easy' | 'medium' | 'hard';
     options: QuizOptions | null;
     is_active: boolean;
     hasCorrectAnswer: boolean;
@@ -826,6 +827,7 @@ function QuizSettings({
         question: '',
         answer: '',
         type: 'essay' as 'essay' | 'multiple_choice',
+        difficulty: 'easy' as 'easy' | 'medium' | 'hard',
         options: { A: '', B: '', C: '' },
         is_active: true,
     });
@@ -983,6 +985,12 @@ function QuizSettings({
                                             ? 'Pilihan ganda'
                                             : 'Esai'}{' '}
                                         ·{' '}
+                                        {question.difficulty === 'easy'
+                                            ? 'Gampang · 50 poin'
+                                            : question.difficulty === 'medium'
+                                              ? 'Sedang · 100 poin'
+                                              : 'Sulit · 150 poin'}{' '}
+                                        ·{' '}
                                         {question.is_active
                                             ? 'Aktif'
                                             : 'Nonaktif'}
@@ -1000,6 +1008,7 @@ function QuizSettings({
                                                 question: question.question,
                                                 answer: '',
                                                 type: question.type,
+                                                difficulty: question.difficulty,
                                                 options: question.options ?? {
                                                     A: '',
                                                     B: '',
@@ -1040,9 +1049,12 @@ function QuizSettings({
                     <>
                         <p className="peek-message">
                             {dailyQuestionCount} soal acak dipilih khusus untuk
-                            setiap peserta setiap hari. Satu soal muncul setiap
-                            kali aplikasi dibuka; soal yang belum dijawab akan
-                            tetap menunggu. Jawaban benar bernilai 10 poin. Soal
+                            setiap peserta setiap hari. Dua soal baru muncul pukul
+                            07.00, 09.00, 11.00, 13.00, 15.00, 17.00, dan 19.00.
+                            Soal belum dijawab tetap menumpuk sebagai jatah aktif,
+                            lalu hangus pada pukul 07.00 hari berikutnya. Poin:
+                            Gampang 50, Sedang 100, Sulit 150. Kuis berhenti setelah
+                            perjalanan selesai.
                             yang sudah dipakai tidak bisa dihapus agar riwayat
                             dan skor tetap aman; nonaktifkan soal tersebut.
                         </p>
@@ -1082,6 +1094,28 @@ function QuizSettings({
                                 <option value="multiple_choice">
                                     Pilihan ganda (A, B, C)
                                 </option>
+                            </select>
+                            <label htmlFor="quiz-difficulty">
+                                Tingkat kesulitan
+                            </label>
+                            <select
+                                id="quiz-difficulty"
+                                value={form.data.difficulty}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'difficulty',
+                                        event.target.value as
+                                            | 'easy'
+                                            | 'medium'
+                                            | 'hard',
+                                    )
+                                }
+                            >
+                                <option value="easy">Gampang — 50 poin</option>
+                                <option value="medium">
+                                    Sedang — 100 poin
+                                </option>
+                                <option value="hard">Sulit — 150 poin</option>
                             </select>
                             {form.data.type === 'multiple_choice' &&
                                 (['A', 'B', 'C'] as const).map((key) => (
@@ -1189,7 +1223,8 @@ function QuizSettings({
                                 Jawaban. Untuk pilihan ganda tambahkan Jenis, A,
                                 B, dan C; isi Jenis dengan Esai atau Pilihan
                                 Ganda, dan Jawaban dengan teks jawaban esai atau
-                                huruf A/B/C.
+                                huruf A/B/C. Opsional: kolom Tingkat Kesulitan
+                                berisi Gampang, Sedang, atau Sulit.
                             </p>
                             <label htmlFor="quiz-import-file">
                                 File Excel (.xlsx, .xls, atau .csv)

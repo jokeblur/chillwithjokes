@@ -49,6 +49,7 @@ type Day = {
 type Trip = {
     id: number;
     name: string;
+    busDriverView: boolean;
     canCheck: boolean;
     checklistUsers: {
         id: number;
@@ -415,9 +416,11 @@ export default function Rundown({ trip }: { trip: Trip }) {
     }
 
     return (
-        <div className="trip-dashboard">
+        <div
+            className={`trip-dashboard${trip.busDriverView ? ' bus-driver-view' : ''}`}
+        >
             <Head title="Rundown perjalanan" />
-            <aside className="trip-sidebar">
+            {!trip.busDriverView && <aside className="trip-sidebar">
                 <Link href={dashboard()} aria-label="Beranda trip">
                     <TripLogo />
                 </Link>
@@ -447,19 +450,26 @@ export default function Rundown({ trip }: { trip: Trip }) {
                         </Link>
                     )}
                 </div>
-            </aside>
+            </aside>}
             <main className="trip-main">
                 <header className="trip-topbar">
+                    {trip.busDriverView && (
+                        <Link href="/" className="trip-mobile-logo" aria-label="Beranda perjalanan">
+                            <TripLogo />
+                        </Link>
+                    )}
+                    {!trip.busDriverView && (
                     <div className="trip-mobile-logo">
                         <TripLogo />
                     </div>
+                    )}
                     <div className="trip-topbar-greeting">
                         <span>{tripBrand} 2027</span>
                         <strong>
                             Rencana perjalanan <span aria-hidden="true">✦</span>
                         </strong>
                     </div>
-                    <Link
+                    {!trip.busDriverView && <Link
                         href={auth.user ? profile() : login()}
                         className="trip-profile"
                         aria-label={
@@ -482,7 +492,7 @@ export default function Rundown({ trip }: { trip: Trip }) {
                                 <UserRankBadge rank={auth.user.rank} />
                             )}
                         </span>
-                    </Link>
+                    </Link>}
                 </header>
                 <div className="trip-content rundown-content">
                     <p className="trip-live-status" role="status">
@@ -877,7 +887,9 @@ export default function Rundown({ trip }: { trip: Trip }) {
                     )}
                 </div>
             </main>
-            <TripNavigation mobile hasTrip current="rundown" />
+            {!trip.busDriverView && (
+                <TripNavigation mobile hasTrip current="rundown" />
+            )}
         </div>
     );
 }

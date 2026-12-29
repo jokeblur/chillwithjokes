@@ -40,6 +40,7 @@ class UserRank
 
         $now = CarbonImmutable::now('Asia/Jakarta');
         $today = $now->toDateString();
+        $quizDate = $now->hour < 7 ? $now->subDay()->toDateString() : $today;
         $tripStart = $trip->start_date->toDateString();
         $tripEnd = $trip->end_date->toDateString();
         $activityRows = DB::table('user_activity_days')
@@ -60,8 +61,8 @@ class UserRank
                 ->get(['user_id', 'packing_ready_at', 'jenius_unlocked_at'])
                 ->keyBy('user_id');
         $photoCounts = $this->recentPhotoCounts($userIds, $trip, $now);
-        $quizResults = $today >= $tripStart
-            ? $this->dailyQuizResults($userIds, $trip, $today)
+        $quizResults = $today >= $tripStart && $quizDate <= $tripEnd
+            ? $this->dailyQuizResults($userIds, $trip, $quizDate)
             : [];
         $recentCutoff = $now->utc()->subHours(24);
         $ranks = [];

@@ -92,8 +92,10 @@ export function CurrentActivityPopup() {
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [open, setOpen] = useState(false);
+    const [autoClosePaused, setAutoClosePaused] = useState(false);
     const previousQuizDate = useRef<string | null>(null);
     const refreshingRank = useRef(false);
+    const lastAutoOpenedKey = useRef<string | null>(null);
 
     const refreshRank = useCallback(() => {
         refreshingRank.current = true;
@@ -105,20 +107,49 @@ export function CurrentActivityPopup() {
         });
     }, []);
 
-    const hasUnansweredQuestion =
-        quiz?.ready === true && quiz.question !== null && quiz.attempt === null;
-
     useEffect(() => {
-        if (!open || hasUnansweredQuestion) return;
+        if (!open || autoClosePaused) return;
 
-        const timer = window.setTimeout(() => setOpen(false), 5000);
+        const timer = window.setTimeout(() => setOpen(false), 3000);
         return () => window.clearTimeout(timer);
-    }, [hasUnansweredQuestion, open]);
+    }, [autoClosePaused, open]);
 
     useEffect(() => {
         let eligible = document.body.dataset.approvedParticipant === '1';
         let request: AbortController | null = null;
         let midnightTimer: number | null = null;
+        let releaseTimer: number | null = null;
+
+        function clearReleaseTimer() {
+            if (releaseTimer !== null) {
+                window.clearTimeout(releaseTimer);
+                releaseTimer = null;
+            }
+        }
+
+        function scheduleReleaseRefresh(nextReleaseAt: string | null) {
+            clearReleaseTimer();
+            if (nextReleaseAt === null) return;
+
+            const releaseTime = Date.parse(nextReleaseAt);
+            if (!Number.isFinite(releaseTime)) {
+                console.error('Jadwal rilis kuis tidak valid:', nextReleaseAt);
+                return;
+            }
+
+            releaseTimer = window.setTimeout(() => {
+                releaseTimer = null;
+                void refresh();
+            }, Math.max(releaseTime - Date.now() + 150, 100));
+        }
+
+        function scheduleQuizRetry() {
+            clearReleaseTimer();
+            releaseTimer = window.setTimeout(() => {
+                releaseTimer = null;
+                void refresh();
+            }, 30_000);
+        }
 
         function scheduleMidnightRefresh() {
             midnightTimer = window.setTimeout(() => {
@@ -130,15 +161,18 @@ export function CurrentActivityPopup() {
 
         async function refresh(refreshRankOnDateChange = true) {
             if (!eligible) {
+                clearReleaseTimer();
                 setActivities([]);
                 setQuiz(null);
                 setAnswerResult(null);
                 setOpen(false);
+                setAutoClosePaused(false);
                 return;
             }
             if (midnightTimer === null) scheduleMidnightRefresh();
             if (document.visibilityState !== 'visible') return;
 
+            clearReleaseTimer();
             request?.abort();
             const controller = new AbortController();
             request = controller;
@@ -174,10 +208,16 @@ export function CurrentActivityPopup() {
             if (controller.signal.aborted) return;
 
             let shouldOpen = false;
+            let autoOpenKey: string | null = null;
             let quizDateChanged = false;
             if (activityResult.status === 'fulfilled') {
                 setActivities(activityResult.value);
                 shouldOpen = activityResult.value.length > 0;
+                if (shouldOpen) {
+                    autoOpenKey = `activities:${activityResult.value
+                        .map((activity) => activity.id)
+                        .join(',')}`;
+                }
             } else {
                 setActivities([]);
                 console.error(
@@ -198,8 +238,13 @@ export function CurrentActivityPopup() {
                 setAnswer('');
                 setAnswerResult(null);
                 setMessage('');
-                shouldOpen ||= isQuizAvailable(quizResult.value);
+                scheduleReleaseRefresh(quizResult.value.nextReleaseAt);
+                if (isQuizAvailable(quizResult.value)) {
+                    shouldOpen = true;
+                    autoOpenKey = `quiz:${quizResult.value.date}:${quizResult.value.releasedQuestionCount}`;
+                }
             } else {
+                scheduleQuizRetry();
                 setQuiz(null);
                 setAnswerResult(null);
                 console.error('Kuis harian gagal dimuat:', quizResult.reason);
@@ -208,7 +253,16 @@ export function CurrentActivityPopup() {
                 );
             }
 
-            setOpen(shouldOpen);
+            if (!shouldOpen) {
+                setOpen(false);
+            } else if (
+                autoOpenKey !== null &&
+                lastAutoOpenedKey.current !== autoOpenKey
+            ) {
+                lastAutoOpenedKey.current = autoOpenKey;
+                setAutoClosePaused(false);
+                setOpen(true);
+            }
             if (quizDateChanged && refreshRankOnDateChange) refreshRank();
         }
 
@@ -218,6 +272,7 @@ export function CurrentActivityPopup() {
             } else {
                 request?.abort();
                 setOpen(false);
+                setAutoClosePaused(false);
             }
         }
 
@@ -232,10 +287,13 @@ export function CurrentActivityPopup() {
             if (!nextEligible) {
                 request?.abort();
                 eligible = false;
+                clearReleaseTimer();
+                lastAutoOpenedKey.current = null;
                 setActivities([]);
                 setQuiz(null);
                 setAnswerResult(null);
                 setOpen(false);
+                setAutoClosePaused(false);
             } else if (!eligible) {
                 eligible = true;
                 void refresh();
@@ -250,6 +308,7 @@ export function CurrentActivityPopup() {
         return () => {
             request?.abort();
             if (midnightTimer !== null) window.clearTimeout(midnightTimer);
+            clearReleaseTimer();
             removeNavigateListener();
             document.removeEventListener(
                 'visibilitychange',
@@ -326,6 +385,7 @@ export function CurrentActivityPopup() {
             setAnswerResult(payload.result);
             setAnswer('');
             setMessage('');
+            window.setTimeout(() => setAnswerResult(null), 1200);
             if (payload.quiz.completed) refreshRank();
         } catch (error) {
             setMessage(
@@ -339,8 +399,18 @@ export function CurrentActivityPopup() {
     }
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="current-activity-modal quiz-popup">
+        <>
+        <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+                setOpen(nextOpen);
+                if (!nextOpen) setAutoClosePaused(false);
+            }}
+        >
+            <DialogContent
+                className="current-activity-modal quiz-popup"
+                overlayClassName="!bg-transparent"
+            >
                 <p className="trip-overline">SAAT INI · WIB</p>
                 <DialogTitle className="current-activity-title">
                     Acara sedang berlangsung
@@ -388,6 +458,7 @@ export function CurrentActivityPopup() {
                         submitting={submitting}
                         message={message}
                         onAnswerChange={setAnswer}
+                        onInteraction={() => setAutoClosePaused(true)}
                         onSubmit={submitAnswer}
                         onOpenLeaderboard={() => {
                             setOpen(false);
@@ -397,5 +468,20 @@ export function CurrentActivityPopup() {
                 </div>
             </DialogContent>
         </Dialog>
+        {!open &&
+            quiz?.ready &&
+            (quiz.question !== null || quiz.completed) && (
+                <button
+                    className="quiz-reopen-button"
+                    type="button"
+                    onClick={() => {
+                        setAutoClosePaused(true);
+                        setOpen(true);
+                    }}
+                >
+                    Buka kuis · {quiz.answeredCount}/{quiz.totalQuestions}
+                </button>
+            )}
+        </>
     );
 }

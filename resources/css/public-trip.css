@@ -100,6 +100,15 @@
     color: #254c39;
     background: #fffefa;
 }
+.public-bus-driver {
+    margin-left: 10px;
+    color: #ffffff !important;
+    background: #285d46 !important;
+    border: 1px solid #183c2c;
+    box-shadow: 0 8px 22px rgb(20 35 25 / 24%);
+    text-decoration: none;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+}
 .peek-primary {
     color: white;
     background: #285d46;
@@ -393,6 +402,12 @@
     .public-header .peek-secondary {
         padding: 10px;
         font-size: 12px;
+    }
+    .public-bus-driver {
+        display: flex;
+        width: 100%;
+        margin: 10px 0 0;
+        justify-content: center;
     }
     .peek-question-row {
         align-items: flex-start;

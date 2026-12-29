@@ -200,6 +200,13 @@ export default function Welcome({ trip }: { trip: PublicTrip | null }) {
                                         <span aria-hidden="true">→</span>
                                     </button>
                                 </DialogTrigger>
+                                <Link
+                                    href="/rundown-sopir"
+                                    className="public-intip public-bus-driver"
+                                >
+                                    Bus Driver — Lihat rundown{' '}
+                                    <span aria-hidden="true">→</span>
+                                </Link>
                             </div>
                         </section>
                         <DialogPortal>

@@ -26,6 +26,7 @@ Route::get('trip-music', TripMusicController::class)->name('trip.music');
 Route::get('trip-music/playlist', [TripMusicTrackController::class, 'playlist'])->name('trip.music.playlist');
 Route::get('trip-music/tracks/{track}', [TripMusicTrackController::class, 'show'])->whereNumber('track')->name('trip.music.track');
 Route::get('galeri', [GalleryController::class, 'index'])->name('gallery.index');
+Route::get('rundown-sopir', [RundownController::class, 'busDriver'])->name('rundown.bus-driver');
 Route::get('galeri/{gallery}/foto', [GalleryController::class, 'file'])->name('gallery.file');
 Route::get('galeri/{gallery}/foto/{image}', [GalleryController::class, 'image'])->name('gallery.image');
 Route::get('galeri/{gallery}/komentar', [GalleryInteractionController::class, 'comments'])->name('gallery.comments');

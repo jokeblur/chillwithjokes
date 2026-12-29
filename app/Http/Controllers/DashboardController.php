@@ -29,11 +29,12 @@ class DashboardController extends Controller
                 : [],
             'quizQuestions' => $request->user()?->can('manage-trip') && $trip
                 ? $trip->quizQuestions()->orderBy('id')
-                    ->get(['id', 'question', 'type', 'options', 'is_active', 'correct_answer'])
+                    ->get(['id', 'question', 'type', 'difficulty', 'options', 'is_active', 'correct_answer'])
                     ->map(fn (TripQuizQuestion $question): array => [
                         'id' => $question->id,
                         'question' => $question->question,
                         'type' => $question->type,
+                        'difficulty' => $question->difficulty,
                         'options' => $question->options,
                         'is_active' => $question->is_active,
                         'hasCorrectAnswer' => $question->correct_answer !== null

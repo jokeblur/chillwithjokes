@@ -83,7 +83,7 @@ class UserRankTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2027-01-01 10:00', 'Asia/Jakarta'));
         $this->addActiveDays($user, 4);
         $this->get(route('dashboard'))->assertOk();
-        $this->addDailyQuiz($user, $trip, 6);
+        $this->addDailyQuiz($user, $trip, 14);
         $this->assertSame(
             ['titles' => ['Si Paling Jenius'], 'stars' => 4],
             app(UserRank::class)->for($user),
@@ -109,7 +109,7 @@ class UserRankTest extends TestCase
             ->where('auth.user.rank.stars', 2)->etc());
     }
 
-    public function test_si_paling_jenius_requires_all_six_answers_today_and_is_removed_the_next_day(): void
+    public function test_si_paling_jenius_requires_all_daily_answers_and_resets_at_seven(): void
     {
         $trip = Trip::firstOrFail();
         $user = User::factory()->create();
@@ -122,24 +122,18 @@ class UserRankTest extends TestCase
             'trip_id' => $trip->id,
         ]);
         DB::table('galleries')->where('user_id', $user->id)->delete();
-        $questions = $this->addDailyQuiz($user, $trip, 5);
-
-        $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
-            ->where('auth.user.rank.titles.0', 'Si Paling Jalan Jalan')
-            ->where('auth.user.rank.stars', 1)->etc());
-
-        $this->recordQuizAnswer($user, $trip, $questions[5]);
-        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
-            ->where('auth.user.rank.titles.0', 'Si Paling Jalan Jalan')
-            ->where('auth.user.rank.stars', 1)->etc());
-
         $this->travelTo(CarbonImmutable::parse('2027-01-01 10:00', 'Asia/Jakarta'));
-        $this->addDailyQuiz($user, $trip, 6);
+        $this->addDailyQuiz($user, $trip, 14);
         $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
             ->where('auth.user.rank.titles.0', 'Si Paling Jenius')
             ->where('auth.user.rank.stars', 4)->etc());
 
-        $this->travelTo(CarbonImmutable::parse('2027-01-02 10:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 06:59', 'Asia/Jakarta'));
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.rank.titles.0', 'Si Paling Jenius')
+            ->where('auth.user.rank.stars', 4)->etc());
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 07:00', 'Asia/Jakarta'));
         $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
             ->where('auth.user.rank.titles.0', 'Si Paling Mengerti')
             ->where('auth.user.rank.stars', 2)->etc());
@@ -150,7 +144,7 @@ class UserRankTest extends TestCase
         $trip = Trip::firstOrFail();
         $user = User::factory()->create();
         $this->travelTo(CarbonImmutable::parse('2027-01-01 10:00', 'Asia/Jakarta'));
-        $this->addDailyQuiz($user, $trip, 6);
+        $this->addDailyQuiz($user, $trip, 14);
 
         $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
             ->where('auth.user.rank.titles', ['Si Paling Jalan Jalan'])
@@ -222,7 +216,7 @@ class UserRankTest extends TestCase
     {
         $questions = [];
         $today = CarbonImmutable::now('Asia/Jakarta')->toDateString();
-        for ($position = 1; $position <= 6; $position++) {
+        for ($position = 1; $position <= 14; $position++) {
             $question = $trip->quizQuestions()->create([
                 'question' => "Rank test question {$position}?",
                 'answer_hash' => Hash::make('unused-answer'),

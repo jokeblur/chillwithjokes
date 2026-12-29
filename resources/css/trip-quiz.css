@@ -15,6 +15,22 @@
     box-shadow: 0 24px 70px rgb(20 35 25 / 25%);
 }
 
+.quiz-reopen-button {
+    position: fixed;
+    z-index: 49;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    min-height: 44px;
+    padding: 11px 16px;
+    border: 1px solid #183c2c;
+    border-radius: 999px;
+    background: #285d46;
+    box-shadow: 0 8px 22px rgb(20 35 25 / 24%);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+}
+
 .daily-quiz-section {
     margin-top: 20px;
 }
@@ -36,6 +52,27 @@
     color: #526457;
     font-size: 13px;
     line-height: 1.6;
+}
+
+.quiz-quota-summary {
+    display: grid;
+    gap: 6px;
+    margin: 14px 0;
+    padding: 12px 14px;
+    border: 1px solid #e2e8d9;
+    border-radius: 12px;
+    background: #f3f6ef;
+    color: #526457;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.quiz-quota-summary p {
+    margin: 0;
+}
+
+.quiz-quota-summary strong {
+    color: #285d46;
 }
 
 .quiz-popup-question {

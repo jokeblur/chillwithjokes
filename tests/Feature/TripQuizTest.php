@@ -24,7 +24,7 @@ class TripQuizTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->travelTo(CarbonImmutable::parse('2027-01-01 12:00', 'Asia/Jakarta'));
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 07:30', 'Asia/Jakarta'));
         $this->seed(TripSeeder::class);
     }
 
@@ -51,7 +51,7 @@ class TripQuizTest extends TestCase
         $this->assertDatabaseCount('trip_quiz_attempts', 0);
     }
 
-    public function test_each_user_gets_six_stable_daily_questions_without_exposing_answers(): void
+    public function test_each_user_gets_fourteen_stable_daily_questions_without_exposing_answers(): void
     {
         $trip = Trip::firstOrFail();
         $question = $this->addQuizQuestion($trip);
@@ -73,17 +73,17 @@ class TripQuizTest extends TestCase
 
         $this->assertTrue($firstState['ready']);
         $this->assertSame(1, $firstState['questionNumber']);
-        $this->assertSame(6, $firstState['totalQuestions']);
+        $this->assertSame(14, $firstState['totalQuestions']);
         $this->assertContains($firstState['question']['id'], array_column($pool, 'id'));
         $this->assertSame($firstState['question']['id'], $firstRepeat['question']['id']);
         $this->assertContains($secondState['question']['id'], array_column($pool, 'id'));
-        $this->assertSame(6, DB::table('trip_quiz_user_daily_questions')
+        $this->assertSame(14, DB::table('trip_quiz_user_daily_questions')
             ->where('trip_id', $trip->id)->where('user_id', $firstUser->id)->count());
-        $this->assertSame(6, DB::table('trip_quiz_user_daily_questions')
+        $this->assertSame(14, DB::table('trip_quiz_user_daily_questions')
             ->where('trip_id', $trip->id)->where('user_id', $secondUser->id)->count());
     }
 
-    public function test_a_correct_answer_scores_ten_points_and_cannot_be_retried_that_day(): void
+    public function test_a_correct_easy_answer_scores_fifty_points_and_cannot_be_retried_that_day(): void
     {
         $trip = Trip::firstOrFail();
         $this->addQuestionPool($trip);
@@ -96,22 +96,57 @@ class TripQuizTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('result.isCorrect', true)
-            ->assertJsonPath('result.score', 10)
+            ->assertJsonPath('result.score', 50)
             ->assertJsonPath('result.alreadyAnswered', false)
             ->assertJsonPath('result.correctAnswer', null)
-            ->assertJsonPath('quiz.myScore', 10)
+            ->assertJsonPath('quiz.myScore', 50)
             ->assertJsonPath('quiz.myRank', 1);
 
-        $this->postJson(route('quiz.answer'), [
+        $retry = $this->postJson(route('quiz.answer'), [
             'question_id' => $questionId,
             'answer' => 'salah',
         ])
             ->assertOk()
             ->assertJsonPath('result.isCorrect', true)
-            ->assertJsonPath('result.score', 10)
-            ->assertJsonPath('result.alreadyAnswered', true);
+            ->assertJsonPath('result.score', 50)
+            ->assertJsonPath('result.alreadyAnswered', true)
+            ->assertJsonPath('quiz.questionNumber', 2)
+            ->assertJsonPath('quiz.attempt', null);
+        $this->assertNotSame($questionId, $retry->json('quiz.question.id'));
 
         $this->assertDatabaseCount('trip_quiz_attempts', 1);
+    }
+
+    public function test_medium_and_hard_answers_use_their_difficulty_points(): void
+    {
+        $trip = Trip::firstOrFail();
+        $medium = $this->addQuizQuestion($trip);
+        $medium->difficulty = 'medium';
+        $medium->save();
+        $hard = $this->addQuizQuestion($trip);
+        $hard->difficulty = 'hard';
+        $hard->save();
+        $pool = $this->addQuestionPool($trip, $medium);
+
+        $mediumPlayer = User::factory()->create();
+        $this->assignDailyQuestions($trip, $mediumPlayer, [$medium, ...array_slice($pool, 1, 5)]);
+        $mediumState = $this->actingAs($mediumPlayer)->getJson(route('quiz.state'))->json();
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $mediumState['question']['id'],
+            'answer' => 'biru',
+        ])
+            ->assertOk()
+            ->assertJsonPath('result.score', 100);
+
+        $hardPlayer = User::factory()->create();
+        $this->assignDailyQuestions($trip, $hardPlayer, [$hard, ...array_slice($pool, 1, 5)]);
+        $hardState = $this->actingAs($hardPlayer)->getJson(route('quiz.state'))->json();
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $hardState['question']['id'],
+            'answer' => 'biru',
+        ])
+            ->assertOk()
+            ->assertJsonPath('result.score', 150);
     }
 
     public function test_a_wrong_answer_uses_the_daily_attempt_and_scores_zero(): void
@@ -128,7 +163,7 @@ class TripQuizTest extends TestCase
             ->assertJsonPath('result.isCorrect', false)
             ->assertJsonPath('result.score', 0)
             ->assertJsonPath('result.correctAnswer', 'biru')
-            ->assertJsonPath('quiz.attempt.isCorrect', false);
+            ->assertJsonPath('quiz.attempt', null);
 
         $this->postJson(route('quiz.answer'), [
             'question_id' => $questionId,
@@ -159,7 +194,7 @@ class TripQuizTest extends TestCase
             'answer' => 'biru',
         ])
             ->assertOk()
-            ->assertJsonPath('quiz.myScore', 20)
+            ->assertJsonPath('quiz.myScore', 100)
             ->assertJsonPath('quiz.myRank', 1);
 
         $otherQuestionId = $this->actingAs($other)->getJson(route('quiz.state'))->json('question.id');
@@ -169,7 +204,7 @@ class TripQuizTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('quiz.leaderboard.0.name', 'Ayu')
-            ->assertJsonPath('quiz.leaderboard.0.score', 20)
+            ->assertJsonPath('quiz.leaderboard.0.score', 100)
             ->assertJsonPath('quiz.leaderboard.1.name', 'Budi')
             ->assertJsonPath('quiz.leaderboard.1.score', 0);
     }
@@ -190,13 +225,13 @@ class TripQuizTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('quizLeaderboard.0.name', 'Ayu')
-                ->where('quizLeaderboard.0.score', 10)
+                ->where('quizLeaderboard.0.score', 50)
                 ->etc());
 
         $this->getJson(route('quiz.leaderboard'))
             ->assertOk()
             ->assertJsonPath('0.name', 'Ayu')
-            ->assertJsonPath('0.score', 10);
+            ->assertJsonPath('0.score', 50);
     }
 
     public function test_only_admins_can_manage_quiz_questions_and_answers_are_hashed(): void
@@ -298,26 +333,55 @@ class TripQuizTest extends TestCase
         $this->assertSame('Apa warna langit cerah?', $question->fresh()->question);
     }
 
-    public function test_daily_quiz_advances_after_each_answer_and_finishes_after_six_questions(): void
+    public function test_answering_the_first_question_advances_immediately_to_the_second(): void
+    {
+        $trip = Trip::firstOrFail();
+        $this->addQuestionPool($trip);
+        $player = User::factory()->create();
+        $first = $this->actingAs($player)->getJson(route('quiz.state'))->json();
+
+        $response = $this->postJson(route('quiz.answer'), [
+            'question_id' => $first['question']['id'],
+            'answer' => 'biru',
+        ])
+            ->assertOk()
+            ->assertJsonPath('quiz.answeredCount', 1);
+
+        $secondQuestionId = $response->json('quiz.question.id');
+        $this->assertNotNull($secondQuestionId);
+        $this->assertNotSame($first['question']['id'], $secondQuestionId);
+        $response->assertJsonPath('quiz.questionNumber', 2);
+    }
+
+    public function test_daily_quiz_releases_two_questions_at_each_two_hour_slot(): void
     {
         $this->addQuestionPool(Trip::firstOrFail());
         $player = User::factory()->create();
 
-        for ($number = 1; $number <= 6; $number++) {
-            $state = $this->actingAs($player)->getJson(route('quiz.state'))
-                ->assertOk()
-                ->json();
-            $this->assertSame($number, $state['questionNumber']);
-
-            $response = $this->postJson(route('quiz.answer'), [
-                'question_id' => $state['question']['id'],
-                'answer' => $number === 1 ? 'salah' : 'biru',
-            ])->assertOk()
-                ->assertJsonPath('quiz.answeredCount', $number)
-                ->assertJsonPath('quiz.completed', $number === 6);
-
-            if ($number === 1) {
-                $response->assertJsonPath('result.score', 0);
+        $answeredCount = 0;
+        foreach (['07:30', '09:30', '11:30', '13:30', '15:30', '17:30', '19:30'] as $time) {
+            $this->travelTo(CarbonImmutable::parse("2027-01-01 {$time}", 'Asia/Jakarta'));
+            for ($slotAnswer = 0; $slotAnswer < 2; $slotAnswer++) {
+                $state = $this->actingAs($player)->getJson(route('quiz.state'))
+                    ->assertOk()
+                    ->json();
+                if ($time === '07:30') {
+                    $this->assertSame(2, $state['releasedQuestionCount']);
+                    $this->assertSame('09.00 WIB', $state['nextReleaseLabel']);
+                } elseif ($time === '09:30') {
+                    $this->assertSame(4, $state['releasedQuestionCount']);
+                } elseif ($time === '19:30') {
+                    $this->assertSame('Besok, 07.00 WIB', $state['nextReleaseLabel']);
+                }
+                if ($state['question'] === null) {
+                    break;
+                }
+                $answeredCount++;
+                $this->postJson(route('quiz.answer'), [
+                    'question_id' => $state['question']['id'],
+                    'answer' => 'biru',
+                ])->assertOk()
+                    ->assertJsonPath('quiz.answeredCount', $answeredCount);
             }
         }
 
@@ -325,9 +389,90 @@ class TripQuizTest extends TestCase
             ->assertOk()
             ->assertJsonPath('question', null)
             ->assertJsonPath('completed', true)
-            ->assertJsonPath('answeredCount', 6)
-            ->assertJsonPath('myScore', 50);
-        $this->assertDatabaseCount('trip_quiz_attempts', 6);
+            ->assertJsonPath('answeredCount', 14);
+        $this->assertDatabaseCount('trip_quiz_attempts', 14);
+    }
+
+    public function test_unanswered_questions_accumulate_until_the_next_day(): void
+    {
+        $trip = Trip::firstOrFail();
+        $this->addQuestionPool($trip);
+        $player = User::factory()->create();
+
+        $this->actingAs($player)
+            ->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('questionNumber', 1);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 09:30', 'Asia/Jakarta'));
+        $this->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('questionNumber', 1)
+            ->assertJsonPath('answeredCount', 0);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 13:00', 'Asia/Jakarta'));
+        $this->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('answeredCount', 0)
+            ->assertJsonPath('completed', false)
+            ->assertJsonPath('questionNumber', 1);
+    }
+
+    public function test_quiz_day_rolls_over_at_seven_am_and_keeps_the_previous_quota_until_then(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 19:30', 'Asia/Jakarta'));
+        $trip = Trip::firstOrFail();
+        $this->addQuestionPool($trip);
+        $player = User::factory()->create();
+        $firstState = $this->actingAs($player)->getJson(route('quiz.state'))->json();
+        $firstQuestionId = $firstState['question']['id'];
+
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $firstQuestionId,
+            'answer' => 'biru',
+        ])->assertOk();
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 06:59', 'Asia/Jakarta'));
+        $beforeReset = $this->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('date', '2027-01-01')
+            ->assertJsonPath('answeredCount', 1)
+            ->assertJsonPath('releasedQuestionCount', 14)
+            ->assertJsonPath('nextReleaseLabel', '07.00 WIB')
+            ->assertJsonPath('nextReleaseAt', '2027-01-02T07:00:00+07:00')
+            ->json();
+        $this->assertNotSame($firstQuestionId, $beforeReset['question']['id']);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 07:00', 'Asia/Jakarta'));
+        $afterReset = $this->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('date', '2027-01-02')
+            ->assertJsonPath('answeredCount', 0)
+            ->assertJsonPath('releasedQuestionCount', 2)
+            ->assertJsonPath('questionNumber', 1)
+            ->json();
+        $this->assertNotSame($firstQuestionId, $afterReset['question']['id']);
+
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $firstQuestionId,
+            'answer' => 'biru',
+        ])->assertStatus(409);
+    }
+
+    public function test_quiz_stops_after_the_trip_end_date(): void
+    {
+        $trip = Trip::firstOrFail();
+        $this->addQuestionPool($trip);
+        $player = User::factory()->create();
+
+        $afterTrip = CarbonImmutable::parse($trip->end_date->toDateString().' 08:00', 'Asia/Jakarta')->addDay();
+        $this->travelTo($afterTrip);
+        $this->actingAs($player)
+            ->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('ready', false)
+            ->assertJsonPath('question', null)
+            ->assertJsonPath('leaderboard', []);
     }
 
     public function test_daily_quiz_waits_for_at_least_fifty_active_questions(): void
@@ -489,8 +634,8 @@ class TripQuizTest extends TestCase
         try {
             $spreadsheet = IOFactory::load($path);
             $this->assertSame(
-                ['Pertanyaan', 'Jenis', 'Jawaban', 'A', 'B', 'C'],
-                $spreadsheet->getSheetByName('Pertanyaan')->rangeToArray('A1:F1')[0],
+                ['Pertanyaan', 'Jenis', 'Tingkat Kesulitan', 'Jawaban', 'A', 'B', 'C'],
+                $spreadsheet->getSheetByName('Pertanyaan')->rangeToArray('A1:G1')[0],
             );
             $this->assertSame('Petunjuk', $spreadsheet->getSheet(1)->getTitle());
         } finally {
@@ -554,7 +699,7 @@ class TripQuizTest extends TestCase
     /** @param list<TripQuizQuestion> $questions */
     private function assignDailyQuestions(Trip $trip, User $user, array $questions): void
     {
-        foreach (array_slice($questions, 0, 6) as $index => $question) {
+        foreach (array_slice($questions, 0, 14) as $index => $question) {
             DB::table('trip_quiz_user_daily_questions')->insert([
                 'trip_id' => $trip->id,
                 'user_id' => $user->id,
