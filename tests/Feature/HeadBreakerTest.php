@@ -84,6 +84,85 @@ class HeadBreakerTest extends TestCase
             ->assertJsonPath('headImageUrl', null);
     }
 
+    public function test_players_can_claim_only_one_head_breaker_reward(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('head-breaker.reward.claim'), ['reward' => 'Kopi Naka'])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->post(route('head-breaker.reward.claim'), ['reward' => 'Momoyo'])
+            ->assertSessionHasErrors('reward');
+
+        $this->assertDatabaseCount('head_breaker_reward_claims', 1);
+        $this->assertDatabaseHas('head_breaker_reward_claims', [
+            'user_id' => $player->id,
+            'reward' => 'Kopi Naka',
+            'fulfilled_at' => null,
+        ]);
+
+        $this->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('rewardClaim.reward', 'Kopi Naka')
+                ->where('rewardClaim.fulfilledAt', null)
+                ->has('rewardClaims', 0));
+    }
+
+    public function test_only_admins_can_view_and_fulfill_reward_claims(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('head-breaker.reward.claim'), ['reward' => 'Jus Makaci'])
+            ->assertRedirect(route('head-breaker.index'));
+        $claimId = (int) DB::table('head_breaker_reward_claims')
+            ->where('user_id', $player->id)
+            ->value('id');
+
+        $this->patch(route('admin.head-breaker.reward.fulfill', ['claim' => $claimId]))
+            ->assertForbidden();
+        $this->actingAs($admin)->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('rewardClaims.0.playerName', $player->name)
+                ->where('rewardClaims.0.reward', 'Jus Makaci')
+                ->where('rewardClaims.0.fulfilledAt', null));
+        $this->patch(route('admin.head-breaker.reward.fulfill', ['claim' => $claimId]))
+            ->assertRedirect(route('head-breaker.index'));
+
+        $this->assertDatabaseMissing('head_breaker_reward_claims', [
+            'id' => $claimId,
+            'fulfilled_at' => null,
+        ]);
+        $this->assertDatabaseHas('head_breaker_reward_claims', [
+            'id' => $claimId,
+            'reward' => 'Jus Makaci',
+        ]);
+    }
+
+    public function test_reward_claim_rejects_unknown_choices(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('head-breaker.reward.claim'), ['reward' => 'Es Teh'])
+            ->assertSessionHasErrors('reward');
+
+        $this->assertDatabaseCount('head_breaker_reward_claims', 0);
+    }
+
     public function test_admin_can_add_characters_and_players_can_select_one(): void
     {
         $player = User::factory()->create([

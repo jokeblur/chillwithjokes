@@ -297,6 +297,44 @@
     line-height: 1.6;
 }
 
+.head-breaker-prestart-guide {
+    margin: -4px 0 14px;
+    padding: 11px;
+    text-align: left;
+    border: 1px solid rgba(243, 196, 106, 0.24);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.head-breaker-prestart-guide strong {
+    display: block;
+    margin-bottom: 3px;
+    color: #f3c46a;
+    font-size: 12px;
+}
+
+.head-breaker-prestart-guide span {
+    display: block;
+    color: #fffefa;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.head-breaker-prestart-guide ul {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    color: rgba(255, 254, 250, 0.82);
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.head-breaker-prestart-guide b {
+    color: #fffefa;
+}
+
 .head-breaker-primary,
 .head-breaker-secondary,
 .head-breaker-retry {
@@ -363,6 +401,163 @@
     padding: 7px 11px;
     color: #385c46;
     background: #eaf1e9;
+}
+
+.head-breaker-reward-dialog {
+    width: min(540px, calc(100vw - 24px));
+    color: #294b38;
+    background: #fffefa;
+    border-color: #eeeae0;
+    border-radius: 20px;
+}
+
+.head-breaker-reward-dialog > [data-slot='dialog-title'] {
+    padding-right: 25px;
+    color: #254e3b;
+    font-size: 22px;
+    font-weight: 850;
+}
+
+.head-breaker-reward-dialog > [data-slot='dialog-description'] {
+    color: #788477;
+    line-height: 1.55;
+}
+
+.head-breaker-reward-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 6px;
+}
+
+.head-breaker-reward-card {
+    display: grid;
+    min-width: 0;
+    min-height: 150px;
+    align-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 12px 8px;
+    color: #fffefa;
+    background:
+        radial-gradient(
+            circle at 20% 15%,
+            rgba(243, 196, 106, 0.24),
+            transparent 35%
+        ),
+        linear-gradient(145deg, #35674d, #173b2d);
+    border: 2px solid #d7ad60;
+    border-radius: 16px;
+    box-shadow: 0 8px 18px rgba(24, 57, 42, 0.18);
+    cursor: pointer;
+    transition:
+        transform 180ms ease,
+        box-shadow 180ms ease,
+        background 180ms ease;
+}
+
+.head-breaker-reward-card.is-hidden:not(:disabled):hover {
+    transform: translateY(-4px) rotate(-1deg);
+    box-shadow: 0 12px 22px rgba(24, 57, 42, 0.24);
+}
+
+.head-breaker-reward-card > span {
+    font-size: 36px;
+    line-height: 1;
+}
+
+.head-breaker-reward-card > strong {
+    font-size: 12px;
+    text-align: center;
+}
+
+.head-breaker-reward-card.is-revealed {
+    color: #315d46;
+    background: linear-gradient(145deg, #fff4d5, #f3c46a);
+    animation: head-breaker-card-reveal 480ms ease-out both;
+}
+
+.head-breaker-reward-card:disabled {
+    cursor: default;
+}
+
+.head-breaker-reward-status {
+    margin: 4px 0 0;
+    color: #47674e;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.head-breaker-reward-claims ul {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.head-breaker-reward-claims li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px;
+    background: #f8f7f1;
+    border-radius: 10px;
+}
+
+.head-breaker-reward-claims li > span {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+
+.head-breaker-reward-claims li strong {
+    overflow-wrap: anywhere;
+    color: #315d46;
+    font-size: 11px;
+}
+
+.head-breaker-reward-claims li small {
+    color: #788477;
+    font-size: 10px;
+}
+
+.head-breaker-reward-claims li small.is-fulfilled {
+    flex: 0 0 auto;
+    color: #315d46;
+    font-weight: 750;
+}
+
+.head-breaker-reward-claims li button {
+    flex: 0 0 auto;
+    padding: 7px 9px;
+    color: #fffefa;
+    background: #315d46;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 9px;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.head-breaker-reward-claims li button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+@keyframes head-breaker-card-reveal {
+    from {
+        opacity: 0.5;
+        transform: perspective(600px) rotateY(90deg) scale(0.94);
+    }
+
+    to {
+        opacity: 1;
+        transform: perspective(600px) rotateY(0) scale(1);
+    }
 }
 
 .head-breaker-side {

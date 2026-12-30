@@ -72,6 +72,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
     Route::get('head-breaker', [HeadBreakerController::class, 'index'])->name('head-breaker.index');
     Route::post('head-breaker/skor', [HeadBreakerController::class, 'saveScore'])
         ->middleware('throttle:10,1')->name('head-breaker.score');
+    Route::post('head-breaker/hadiah', [HeadBreakerController::class, 'claimReward'])
+        ->middleware('throttle:5,1')->name('head-breaker.reward.claim');
     Route::get('head-breaker/leaderboard', [HeadBreakerController::class, 'leaderboardData'])
         ->name('head-breaker.leaderboard');
     Route::post('head-breaker/foto', [HeadBreakerController::class, 'saveHead'])
@@ -97,6 +99,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
             ->middleware('throttle:10,1')->name('participants.password-reset');
         Route::patch('peserta/{user}/status', [ParticipantManagementController::class, 'updateStatus'])->name('participants.status');
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
+        Route::patch('head-breaker/hadiah/{claim}/berikan', [HeadBreakerController::class, 'fulfillReward'])
+            ->whereNumber('claim')->name('head-breaker.reward.fulfill');
         Route::patch('trip-dates', TripDatesController::class)->name('trip-dates.update');
         Route::patch('trip-name', TripNameController::class)->name('trip-name.update');
         Route::get('sertifikat/contoh', [TripAwardsController::class, 'preview'])->name('certificates.preview');

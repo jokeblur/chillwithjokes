@@ -3,6 +3,7 @@ import {
     ArrowLeft,
     ArrowUpRight,
     Gamepad2,
+    Gift,
     LogOut,
     RotateCcw,
     Smile,
@@ -48,6 +49,15 @@ type HeadCharacter = {
     imageUrl: string;
 };
 
+type RewardName = 'Kopi Naka' | 'Jus Makaci' | 'Momoyo';
+type RewardClaim = {
+    id: number;
+    playerName: string;
+    reward: RewardName;
+    claimedAt: string;
+    fulfilledAt: string | null;
+};
+
 type Props = {
     bestScore: number;
     canManageCharacter: boolean;
@@ -55,11 +65,20 @@ type Props = {
     headImageUrl: string | null;
     leaderboard: LeaderboardEntry[];
     selectedCharacterId: number | null;
+    rewardClaim: { reward: RewardName; fulfilledAt: string | null } | null;
+    rewardClaims: RewardClaim[];
 };
+
+const HEAD_BREAKER_REWARDS: RewardName[] = [
+    'Kopi Naka',
+    'Jus Makaci',
+    'Momoyo',
+];
 
 const GAME_WIDTH = 900;
 const GAME_HEIGHT = 500;
 const POINTS_PER_DIFFICULTY_LEVEL = 50;
+const POINTS_PER_PADDLE_SHRINK = 200;
 const SPEED_INCREASE_PER_LEVEL = 0.1;
 const PADDLE_SHRINK_PER_LEVEL = 0.08;
 const MIN_PADDLE_WIDTH_RATIO = 0.4;
@@ -70,11 +89,11 @@ function getPaddleWidth(gameWidth: number, score: number): number {
         gameWidth * 0.52,
         Math.max(110, gameWidth * 0.165),
     );
-    const difficultyLevel = Math.floor(score / POINTS_PER_DIFFICULTY_LEVEL);
+    const shrinkLevel = Math.floor(score / POINTS_PER_PADDLE_SHRINK);
 
     return Math.max(
         baseWidth * MIN_PADDLE_WIDTH_RATIO,
-        baseWidth * (1 - difficultyLevel * PADDLE_SHRINK_PER_LEVEL),
+        baseWidth * (1 - shrinkLevel * PADDLE_SHRINK_PER_LEVEL),
     );
 }
 
@@ -341,9 +360,6 @@ function ArkanoidCanvas({
     onPaddleBounce,
     onWallBounce,
     onBallBounce,
-    onBombSpawn,
-    onBombHit,
-    onPowerUpHit,
     onExplosion,
     onLevelChange,
     onLevelTimeChange,
@@ -362,9 +378,6 @@ function ArkanoidCanvas({
     onPaddleBounce: () => void;
     onWallBounce: () => void;
     onBallBounce: () => void;
-    onBombSpawn: () => void;
-    onBombHit: () => void;
-    onPowerUpHit: (kind: 'grow' | 'shrink') => void;
     onExplosion: () => void;
     onLevelChange: (level: number) => void;
     onLevelTimeChange: (seconds: number) => void;
@@ -377,15 +390,13 @@ function ArkanoidCanvas({
     const onPaddleBounceRef = useRef(onPaddleBounce);
     const onWallBounceRef = useRef(onWallBounce);
     const onBallBounceRef = useRef(onBallBounce);
-    const onBombSpawnRef = useRef(onBombSpawn);
-    const onBombHitRef = useRef(onBombHit);
-    const onPowerUpHitRef = useRef(onPowerUpHit);
     const onExplosionRef = useRef(onExplosion);
     const onLevelChangeRef = useRef(onLevelChange);
     const onLevelTimeChangeRef = useRef(onLevelTimeChange);
     const onLevelCompleteRef = useRef(onLevelComplete);
     const onLevel3SelectionRequestRef = useRef(onLevel3SelectionRequest);
     const headImageRef = useRef<HTMLImageElement | null>(null);
+    const canvasBackgroundRef = useRef<HTMLImageElement | null>(null);
     const bonusHeadImagesRef = useRef<HTMLImageElement[]>([]);
     const supportHeadImagesRef = useRef<HTMLImageElement[]>([]);
 
@@ -394,14 +405,21 @@ function ArkanoidCanvas({
     onPaddleBounceRef.current = onPaddleBounce;
     onWallBounceRef.current = onWallBounce;
     onBallBounceRef.current = onBallBounce;
-    onBombSpawnRef.current = onBombSpawn;
-    onBombHitRef.current = onBombHit;
-    onPowerUpHitRef.current = onPowerUpHit;
     onExplosionRef.current = onExplosion;
     onLevelChangeRef.current = onLevelChange;
     onLevelTimeChangeRef.current = onLevelTimeChange;
     onLevelCompleteRef.current = onLevelComplete;
     onLevel3SelectionRequestRef.current = onLevel3SelectionRequest;
+
+    useEffect(() => {
+        const image = new Image();
+        image.src = '/images/head-breaker-background.png';
+        canvasBackgroundRef.current = image;
+
+        return () => {
+            canvasBackgroundRef.current = null;
+        };
+    }, []);
 
     useEffect(() => {
         if (!headImageUrl) {
@@ -587,7 +605,6 @@ function ArkanoidCanvas({
             bomb.active = true;
             bomb.hasSpawned = true;
             nextBombMove = elapsedGameTime + 6;
-            onBombSpawnRef.current();
         }
 
         function moveBomb() {
@@ -658,7 +675,6 @@ function ArkanoidCanvas({
                 }
             }
             onLevelChangeRef.current(2);
-            onBombSpawnRef.current();
         }
 
         function enterLevel3() {
@@ -966,6 +982,30 @@ function ArkanoidCanvas({
             background.addColorStop(1, '#0e2c26');
             ctx.fillStyle = background;
             ctx.fillRect(0, 0, gameWidth, gameHeight);
+
+            const canvasBackground = canvasBackgroundRef.current;
+            if (
+                canvasBackground?.complete &&
+                canvasBackground.naturalWidth > 0
+            ) {
+                ctx.save();
+                ctx.globalAlpha = 0.14;
+                const scale =
+                    Math.max(
+                        gameWidth / canvasBackground.naturalWidth,
+                        gameHeight / canvasBackground.naturalHeight,
+                    ) * 0.9;
+                const backgroundWidth = canvasBackground.naturalWidth * scale;
+                const backgroundHeight = canvasBackground.naturalHeight * scale;
+                ctx.drawImage(
+                    canvasBackground,
+                    (gameWidth - backgroundWidth) / 2,
+                    (gameHeight - backgroundHeight) / 2,
+                    backgroundWidth,
+                    backgroundHeight,
+                );
+                ctx.restore();
+            }
 
             ctx.strokeStyle = 'rgba(255,255,255,0.07)';
             ctx.lineWidth = 1;
@@ -1288,7 +1328,6 @@ function ArkanoidCanvas({
                     const direction = Math.atan2(ball.vy, ball.vx);
                     const otherImages = bonusHeadImagesRef.current;
                     bomb.active = false;
-                    onBombHitRef.current();
                     onExplosionRef.current();
 
                     for (let index = 1; index < totalBalls; index++) {
@@ -1328,7 +1367,6 @@ function ArkanoidCanvas({
                     ball.sizeEffect = powerUp.kind;
                     ball.sizeEffectUntil = elapsedGameTime + 10;
                     powerUp.active = false;
-                    onPowerUpHitRef.current(powerUp.kind);
                 }
 
                 const withinPaddle =
@@ -1696,6 +1734,64 @@ function LeaderboardCard({
     );
 }
 
+function RewardClaimsCard({
+    claims,
+    error,
+    fulfillingClaimId,
+    onFulfill,
+}: {
+    claims: RewardClaim[];
+    error: string;
+    fulfillingClaimId: number | null;
+    onFulfill: (claimId: number) => void;
+}) {
+    return (
+        <section className="head-breaker-card head-breaker-reward-claims">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">HADIAH GAME</span>
+                    <h2>Klaim hadiah</h2>
+                </div>
+                <Gift size={19} />
+            </div>
+            {claims.length === 0 ? (
+                <p className="head-breaker-empty">Belum ada klaim hadiah.</p>
+            ) : (
+                <ul>
+                    {claims.map((claim) => (
+                        <li key={claim.id}>
+                            <span>
+                                <strong>{claim.playerName}</strong>
+                                <small>{claim.reward}</small>
+                            </span>
+                            {claim.fulfilledAt ? (
+                                <small className="is-fulfilled">
+                                    Sudah diberikan
+                                </small>
+                            ) : (
+                                <button
+                                    type="button"
+                                    disabled={fulfillingClaimId === claim.id}
+                                    onClick={() => onFulfill(claim.id)}
+                                >
+                                    {fulfillingClaimId === claim.id
+                                        ? 'Menyimpan...'
+                                        : 'Tandai diberikan'}
+                                </button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {error && (
+                <p className="head-breaker-message" role="status">
+                    {error}
+                </p>
+            )}
+        </section>
+    );
+}
+
 export default function HeadBreaker({
     bestScore,
     canManageCharacter,
@@ -1703,6 +1799,8 @@ export default function HeadBreaker({
     headImageUrl,
     leaderboard,
     selectedCharacterId: initialSelectedCharacterId,
+    rewardClaim,
+    rewardClaims,
 }: Props) {
     const { auth } = usePage().props;
     const [playing, setPlaying] = useState(false);
@@ -1717,6 +1815,14 @@ export default function HeadBreaker({
     const [level, setLevel] = useState(1);
     const [levelTime, setLevelTime] = useState<number | null>(null);
     const [levelComplete, setLevelComplete] = useState(false);
+    const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
+    const [rewardReveal, setRewardReveal] = useState<RewardName | null>(null);
+    const [claimingReward, setClaimingReward] = useState(false);
+    const [rewardClaimError, setRewardClaimError] = useState('');
+    const [fulfillingClaimId, setFulfillingClaimId] = useState<number | null>(
+        null,
+    );
+    const [rewardFulfillmentError, setRewardFulfillmentError] = useState('');
     const [finished, setFinished] = useState(false);
     const [score, setScore] = useState(0);
     const [savingScore, setSavingScore] = useState(false);
@@ -1853,18 +1959,6 @@ export default function HeadBreaker({
         if (soundEnabledRef.current && audio) playBallBounce(audio);
     }
 
-    function handleBombSpawn() {
-        // Notifikasi sengaja tidak ditampilkan.
-    }
-
-    function handleBombHit() {
-        // Notifikasi sengaja tidak ditampilkan.
-    }
-
-    function handlePowerUpHit(kind: 'grow' | 'shrink') {
-        void kind;
-    }
-
     function handleLevelChange(nextLevel: number) {
         setLevel(nextLevel);
         if (nextLevel === 1) {
@@ -1919,7 +2013,70 @@ export default function HeadBreaker({
         setLevelTime(0);
         setPlaying(false);
         setFinished(true);
+        setRewardReveal(rewardClaim?.reward ?? null);
+        setRewardClaimError('');
+        setRewardDialogOpen(true);
         saveScore(score);
+    }
+
+    function claimReward(reward: RewardName) {
+        if (claimingReward || rewardClaim) return;
+        setClaimingReward(true);
+        setRewardClaimError('');
+        router.post(
+            '/head-breaker/hadiah',
+            { reward },
+            {
+                preserveScroll: true,
+                onSuccess: () => setRewardReveal(reward),
+                onError: (errors) =>
+                    setRewardClaimError(
+                        errors.reward ?? 'Hadiah gagal dipilih. Coba lagi.',
+                    ),
+                onNetworkError: () => {
+                    setRewardClaimError(
+                        'Koneksi terputus. Hadiah belum berhasil dipilih.',
+                    );
+                    return false;
+                },
+                onHttpException: () => {
+                    setRewardClaimError(
+                        'Server belum merespons. Coba pilih hadiah lagi.',
+                    );
+                    return false;
+                },
+                onFinish: () => setClaimingReward(false),
+            },
+        );
+    }
+
+    function fulfillReward(claimId: number) {
+        setFulfillingClaimId(claimId);
+        setRewardFulfillmentError('');
+        router.patch(
+            `/admin/head-breaker/hadiah/${claimId}/berikan`,
+            {},
+            {
+                preserveScroll: true,
+                onError: () =>
+                    setRewardFulfillmentError(
+                        'Status hadiah gagal diperbarui. Coba lagi.',
+                    ),
+                onNetworkError: () => {
+                    setRewardFulfillmentError(
+                        'Koneksi terputus. Status hadiah belum diperbarui.',
+                    );
+                    return false;
+                },
+                onHttpException: () => {
+                    setRewardFulfillmentError(
+                        'Server belum merespons. Coba tandai lagi.',
+                    );
+                    return false;
+                },
+                onFinish: () => setFulfillingClaimId(null),
+            },
+        );
     }
 
     function handleExplosion() {
@@ -2208,6 +2365,8 @@ export default function HeadBreaker({
         setPlaying(true);
     }
 
+    const guideLevel = canManageCharacter ? selectedLevel : level;
+
     return (
         <div className="trip-dashboard head-breaker-page">
             <Head title="Kapalo Batu" />
@@ -2421,9 +2580,6 @@ export default function HeadBreaker({
                                     onPaddleBounce={handlePaddleBounce}
                                     onWallBounce={handleWallBounce}
                                     onBallBounce={handleBallBounce}
-                                    onBombSpawn={handleBombSpawn}
-                                    onBombHit={handleBombHit}
-                                    onPowerUpHit={handlePowerUpHit}
                                     onExplosion={handleExplosion}
                                     onLevelChange={handleLevelChange}
                                     onLevelTimeChange={setLevelTime}
@@ -2452,6 +2608,64 @@ export default function HeadBreaker({
                                                       ? `Skor kamu ${score}. Coba bertahan lebih lama!`
                                                       : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
                                             </p>
+                                            {!finished && (
+                                                <div className="head-breaker-prestart-guide">
+                                                    <strong>
+                                                        Petunjuk Level{' '}
+                                                        {guideLevel}
+                                                    </strong>
+                                                    {guideLevel === 1 ? (
+                                                        <ul>
+                                                            <li>
+                                                                Kumpulkan 1.000
+                                                                poin, lalu
+                                                                masukkan bola
+                                                                kepala asli ke
+                                                                lubang.
+                                                            </li>
+                                                            <li>
+                                                                <b>💣 Bom:</b>{' '}
+                                                                Kalau kena,
+                                                                kepala
+                                                                teman-temanmu
+                                                                bakal muncul.
+                                                            </li>
+                                                            <li>
+                                                                <b>
+                                                                    🔍 Kaca
+                                                                    pembesar:
+                                                                </b>{' '}
+                                                                Kepala membesar
+                                                                10 detik.
+                                                            </li>
+                                                            <li>
+                                                                <b>🧪 Serum:</b>{' '}
+                                                                Kepala mengecil
+                                                                10 detik.
+                                                            </li>
+                                                        </ul>
+                                                    ) : guideLevel === 2 ? (
+                                                        <ul>
+                                                            <li>
+                                                                Habiskan semua
+                                                                kayu, lalu
+                                                                masukkan bola
+                                                                kepala asli ke
+                                                                lubang.
+                                                            </li>
+                                                        </ul>
+                                                    ) : (
+                                                        <ul>
+                                                            <li>
+                                                                Pilih 3 temanmu
+                                                                dan pertahankan
+                                                                semua kepala
+                                                                selama 3 menit.
+                                                            </li>
+                                                        </ul>
+                                                    )}
+                                                </div>
+                                            )}
                                             <button
                                                 className="head-breaker-primary"
                                                 type="button"
@@ -2529,6 +2743,14 @@ export default function HeadBreaker({
                                     onUpload={uploadHead}
                                 />
                             )}
+                            {canManageCharacter && (
+                                <RewardClaimsCard
+                                    claims={rewardClaims}
+                                    error={rewardFulfillmentError}
+                                    fulfillingClaimId={fulfillingClaimId}
+                                    onFulfill={fulfillReward}
+                                />
+                            )}
                             <LeaderboardCard
                                 leaderboard={leaderboardState}
                                 error={leaderboardError}
@@ -2542,6 +2764,78 @@ export default function HeadBreaker({
                 </footer>
             </main>
             <TripNavigation mobile hasTrip current="game" />
+            <Dialog
+                open={rewardDialogOpen}
+                onOpenChange={(open) => {
+                    if (open || rewardClaim) setRewardDialogOpen(open);
+                }}
+            >
+                <DialogContent className="head-breaker-reward-dialog">
+                    <DialogTitle>Level 3 tamat! Pilih hadiahmu</DialogTitle>
+                    <DialogDescription>
+                        {rewardClaim
+                            ? 'Pilihan hadiahmu sudah tercatat. Admin akan memberikan hadiah ini.'
+                            : 'Pilih satu kartu tertutup untuk membuka hadiah. Pilihan hanya bisa dilakukan satu kali.'}
+                    </DialogDescription>
+                    <div className="head-breaker-reward-grid">
+                        {HEAD_BREAKER_REWARDS.map((reward, index) => {
+                            const revealedReward =
+                                rewardReveal ?? rewardClaim?.reward ?? null;
+                            const revealed = revealedReward === reward;
+                            const hasChosen = revealedReward !== null;
+
+                            return (
+                                <button
+                                    key={reward}
+                                    type="button"
+                                    className={`head-breaker-reward-card ${
+                                        revealed ? 'is-revealed' : 'is-hidden'
+                                    }`}
+                                    aria-label={
+                                        revealed
+                                            ? `Hadiah terpilih: ${reward}`
+                                            : `Pilih kartu hadiah ${index + 1}`
+                                    }
+                                    disabled={
+                                        hasChosen ||
+                                        claimingReward ||
+                                        savingScore
+                                    }
+                                    onClick={() => claimReward(reward)}
+                                >
+                                    <span>{revealed ? '🎉' : '🎁'}</span>
+                                    <strong>
+                                        {revealed ? reward : 'Kartu tertutup'}
+                                    </strong>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {savingScore && !rewardClaim && (
+                        <p className="head-breaker-reward-status" role="status">
+                            Menyimpan hasil permainan...
+                        </p>
+                    )}
+                    {claimingReward && (
+                        <p className="head-breaker-reward-status" role="status">
+                            Mencatat pilihan hadiah...
+                        </p>
+                    )}
+                    {rewardClaimError && (
+                        <p className="head-breaker-message" role="alert">
+                            {rewardClaimError}
+                        </p>
+                    )}
+                    {rewardClaim && (
+                        <p className="head-breaker-reward-status" role="status">
+                            Hadiahmu: <strong>{rewardClaim.reward}</strong>.{' '}
+                            {rewardClaim.fulfilledAt
+                                ? 'Admin sudah menandai hadiah ini diberikan.'
+                                : 'Menunggu diberikan oleh admin.'}
+                        </p>
+                    )}
+                </DialogContent>
+            </Dialog>
             <Dialog
                 open={level3SelectionOpen}
                 onOpenChange={(open) => {
@@ -2657,6 +2951,14 @@ export default function HeadBreaker({
                             inputId="head-breaker-photo-mobile"
                             onChange={(event) => void choosePhoto(event)}
                             onUpload={uploadHead}
+                        />
+                    )}
+                    {canManageCharacter && (
+                        <RewardClaimsCard
+                            claims={rewardClaims}
+                            error={rewardFulfillmentError}
+                            fulfillingClaimId={fulfillingClaimId}
+                            onFulfill={fulfillReward}
                         />
                     )}
                 </DialogContent>

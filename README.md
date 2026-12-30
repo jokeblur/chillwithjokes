@@ -233,3 +233,10 @@ Refresh token disimpan terenkripsi dengan `APP_KEY`; simpan cadangan kunci
 tersebut dengan aman. OAuth External dalam mode Testing umumnya mengharuskan
 penghubungan ulang setelah tujuh hari. Batas upload PHP dan Nginx harus cukup
 untuk seluruh permintaan, hingga 10 foto masing-masing 5 MB.
+
+## Hadiah game Kapalo Batu
+
+Pemain yang menyelesaikan Level 3 dapat memilih satu kartu hadiah: Kopi Naka,
+Jus Makaci, atau Momoyo. Pilihan tersimpan satu kali per akun dan tidak dapat
+diubah. Admin melihat daftar klaim pada bagian **Klaim hadiah** di halaman game,
+lalu menandai hadiah sebagai diberikan setelah menyerahkannya kepada pemain.

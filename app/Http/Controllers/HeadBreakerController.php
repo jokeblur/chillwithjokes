@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,6 +31,9 @@ class HeadBreakerController extends Controller
             $characters,
             $player?->character_id === null ? null : (int) $player->character_id,
         );
+        $rewardClaim = DB::table('head_breaker_reward_claims')
+            ->where('user_id', $user->id)
+            ->first(['reward', 'fulfilled_at']);
 
         return Inertia::render('head-breaker', [
             'bestScore' => (int) ($player->best_score ?? 0),
@@ -38,6 +42,11 @@ class HeadBreakerController extends Controller
             'leaderboard' => $this->leaderboard(),
             'canManageCharacter' => $user->can('manage-trip'),
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
+            'rewardClaim' => $rewardClaim === null ? null : [
+                'reward' => (string) $rewardClaim->reward,
+                'fulfilledAt' => $rewardClaim->fulfilled_at,
+            ],
+            'rewardClaims' => $user->can('manage-trip') ? $this->rewardClaims() : [],
         ]);
     }
 
@@ -59,6 +68,43 @@ class HeadBreakerController extends Controller
             ->where('user_id', $user->id)
             ->where('best_score', '<', $score)
             ->update(['best_score' => $score, 'updated_at' => $now]);
+
+        return to_route('head-breaker.index');
+    }
+
+    public function claimReward(Request $request): RedirectResponse
+    {
+        $reward = $request->validate([
+            'reward' => ['required', 'string', Rule::in(['Kopi Naka', 'Jus Makaci', 'Momoyo'])],
+        ])['reward'];
+        $user = $this->user($request);
+        $now = now();
+        $inserted = DB::table('head_breaker_reward_claims')->insertOrIgnore([
+            'user_id' => $user->id,
+            'reward' => $reward,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        if ($inserted === 0) {
+            throw ValidationException::withMessages([
+                'reward' => 'Kamu sudah memilih hadiah.',
+            ]);
+        }
+
+        return to_route('head-breaker.index');
+    }
+
+    public function fulfillReward(int $claim): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $exists = DB::table('head_breaker_reward_claims')->where('id', $claim)->exists();
+        abort_unless($exists, 404);
+
+        DB::table('head_breaker_reward_claims')
+            ->where('id', $claim)
+            ->whereNull('fulfilled_at')
+            ->update(['fulfilled_at' => now(), 'updated_at' => now()]);
 
         return to_route('head-breaker.index');
     }
@@ -232,7 +278,7 @@ class HeadBreakerController extends Controller
             ->orderBy('id')
             ->first(['id', 'updated_at']);
 
-        return DB::table('head_breaker_players as players')
+        $leaderboard = DB::table('head_breaker_players as players')
             ->join('users', 'users.id', '=', 'players.user_id')
             ->leftJoin('head_breaker_characters as characters', 'characters.id', '=', 'players.character_id')
             ->where('players.best_score', '>', 0)
@@ -265,6 +311,8 @@ class HeadBreakerController extends Controller
                 ];
             })
             ->all();
+
+        return array_values($leaderboard);
     }
 
     /**
@@ -272,7 +320,7 @@ class HeadBreakerController extends Controller
      */
     private function characters(): array
     {
-        return DB::table('head_breaker_characters')
+        $characters = DB::table('head_breaker_characters')
             ->orderBy('id')
             ->get(['id', 'name', 'updated_at'])
             ->map(fn (object $character): array => [
@@ -281,6 +329,36 @@ class HeadBreakerController extends Controller
                 'imageUrl' => $this->characterImageUrl((int) $character->id, $character->updated_at),
             ])
             ->all();
+
+        return array_values($characters);
+    }
+
+    /**
+     * @return list<array{id: int, playerName: string, reward: string, claimedAt: string, fulfilledAt: string|null}>
+     */
+    private function rewardClaims(): array
+    {
+        $claims = DB::table('head_breaker_reward_claims as claims')
+            ->join('users', 'users.id', '=', 'claims.user_id')
+            ->orderByRaw('CASE WHEN claims.fulfilled_at IS NULL THEN 0 ELSE 1 END')
+            ->orderBy('claims.created_at')
+            ->get([
+                'claims.id',
+                'users.name as player_name',
+                'claims.reward',
+                'claims.created_at as claimed_at',
+                'claims.fulfilled_at',
+            ])
+            ->map(fn (object $claim): array => [
+                'id' => (int) $claim->id,
+                'playerName' => (string) $claim->player_name,
+                'reward' => (string) $claim->reward,
+                'claimedAt' => (string) $claim->claimed_at,
+                'fulfilledAt' => $claim->fulfilled_at === null ? null : (string) $claim->fulfilled_at,
+            ])
+            ->all();
+
+        return array_values($claims);
     }
 
     /**
