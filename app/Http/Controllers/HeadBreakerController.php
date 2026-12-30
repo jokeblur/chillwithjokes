@@ -33,7 +33,7 @@ class HeadBreakerController extends Controller
         );
         $rewardClaim = DB::table('head_breaker_reward_claims')
             ->where('user_id', $user->id)
-            ->first(['reward', 'fulfilled_at']);
+            ->first(['reward_slot', 'reward', 'fulfilled_at']);
 
         return Inertia::render('head-breaker', [
             'bestScore' => (int) ($player->best_score ?? 0),
@@ -42,7 +42,9 @@ class HeadBreakerController extends Controller
             'leaderboard' => $this->leaderboard(),
             'canManageCharacter' => $user->can('manage-trip'),
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
+            'rewardOptions' => $this->rewardOptions(),
             'rewardClaim' => $rewardClaim === null ? null : [
+                'slot' => $rewardClaim->reward_slot === null ? null : (int) $rewardClaim->reward_slot,
                 'reward' => (string) $rewardClaim->reward,
                 'fulfilledAt' => $rewardClaim->fulfilled_at,
             ],
@@ -74,25 +76,104 @@ class HeadBreakerController extends Controller
 
     public function claimReward(Request $request): RedirectResponse
     {
-        $reward = $request->validate([
-            'reward' => ['required', 'string', Rule::in(['Kopi Naka', 'Jus Makaci', 'Momoyo'])],
-        ])['reward'];
+        $slot = $request->validate([
+            'reward_slot' => ['required', 'integer', Rule::exists('head_breaker_reward_options', 'slot')],
+        ])['reward_slot'];
         $user = $this->user($request);
         $now = now();
-        $inserted = DB::table('head_breaker_reward_claims')->insertOrIgnore([
-            'user_id' => $user->id,
-            'reward' => $reward,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        DB::transaction(function () use ($slot, $user, $now): void {
+            $option = DB::table('head_breaker_reward_options')
+                ->where('slot', $slot)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($option !== null, 404);
 
-        if ($inserted === 0) {
+            $inserted = DB::table('head_breaker_reward_claims')->insertOrIgnore([
+                'user_id' => $user->id,
+                'reward_slot' => $slot,
+                'reward' => $option->name,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            if ($inserted === 0) {
+                throw ValidationException::withMessages([
+                    'reward_slot' => 'Kamu sudah memilih hadiah.',
+                ]);
+            }
+        });
+
+        return to_route('head-breaker.index');
+    }
+
+    public function updateRewardOption(Request $request, int $slot): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $option = DB::table('head_breaker_reward_options')
+            ->where('slot', $slot)
+            ->first(['image_path']);
+        abort_unless($option !== null, 404);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:60'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+        $name = trim($validated['name']);
+        if ($name === '') {
             throw ValidationException::withMessages([
-                'reward' => 'Kamu sudah memilih hadiah.',
+                'name' => 'Nama hadiah wajib diisi.',
             ]);
         }
 
-        return to_route('head-breaker.index');
+        $image = $request->file('image');
+        $newPath = $image?->store('head-breaker/rewards', 'local');
+        if ($image !== null && $newPath === false) {
+            throw new RuntimeException('Foto hadiah gagal disimpan. Periksa penyimpanan server.');
+        }
+
+        try {
+            DB::table('head_breaker_reward_options')
+                ->where('slot', $slot)
+                ->update([
+                    'name' => $name,
+                    'image_path' => is_string($newPath) ? $newPath : $option->image_path,
+                    'updated_at' => now(),
+                ]);
+        } catch (Throwable $exception) {
+            if (is_string($newPath) && ! Storage::disk('local')->delete($newPath)) {
+                Log::error('Foto hadiah Head Breaker gagal dibersihkan setelah pembaruan database gagal.', [
+                    'exception_type' => $exception::class,
+                ]);
+            }
+
+            throw $exception;
+        }
+
+        if (
+            is_string($newPath) &&
+            is_string($option->image_path) &&
+            Storage::disk('local')->exists($option->image_path) &&
+            ! Storage::disk('local')->delete($option->image_path)
+        ) {
+            Log::error('Foto hadiah Head Breaker lama gagal dihapus dari penyimpanan.', [
+                'reward_slot' => $slot,
+            ]);
+        }
+
+        return to_route('head-breaker.index')->with('status', 'Hadiah berhasil diperbarui.');
+    }
+
+    public function rewardImage(int $slot): StreamedResponse
+    {
+        $path = DB::table('head_breaker_reward_options')
+            ->where('slot', $slot)
+            ->value('image_path');
+        abort_unless(is_string($path) && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path, null, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function fulfillReward(int $claim): RedirectResponse
@@ -359,6 +440,29 @@ class HeadBreakerController extends Controller
             ->all();
 
         return array_values($claims);
+    }
+
+    /**
+     * @return list<array{slot: int, name: string, imageUrl: string|null}>
+     */
+    private function rewardOptions(): array
+    {
+        $options = DB::table('head_breaker_reward_options')
+            ->orderBy('slot')
+            ->get(['slot', 'name', 'image_path', 'updated_at'])
+            ->map(fn (object $option): array => [
+                'slot' => (int) $option->slot,
+                'name' => (string) $option->name,
+                'imageUrl' => is_string($option->image_path)
+                    ? route('head-breaker.reward.image', [
+                        'slot' => $option->slot,
+                        'v' => strtotime((string) $option->updated_at) ?: 0,
+                    ])
+                    : null,
+            ])
+            ->all();
+
+        return array_values($options);
     }
 
     /**

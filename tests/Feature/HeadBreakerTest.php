@@ -92,22 +92,25 @@ class HeadBreakerTest extends TestCase
         ]);
 
         $this->actingAs($player)
-            ->post(route('head-breaker.reward.claim'), ['reward' => 'Kopi Naka'])
+            ->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
             ->assertRedirect(route('head-breaker.index'));
-        $this->post(route('head-breaker.reward.claim'), ['reward' => 'Momoyo'])
-            ->assertSessionHasErrors('reward');
+        $this->post(route('head-breaker.reward.claim'), ['reward_slot' => 3])
+            ->assertSessionHasErrors('reward_slot');
 
         $this->assertDatabaseCount('head_breaker_reward_claims', 1);
         $this->assertDatabaseHas('head_breaker_reward_claims', [
             'user_id' => $player->id,
             'reward' => 'Kopi Naka',
+            'reward_slot' => 1,
             'fulfilled_at' => null,
         ]);
 
         $this->get(route('head-breaker.index'))
             ->assertInertia(fn (Assert $page) => $page
+                ->where('rewardClaim.slot', 1)
                 ->where('rewardClaim.reward', 'Kopi Naka')
                 ->where('rewardClaim.fulfilledAt', null)
+                ->where('rewardOptions.0.name', 'Kopi Naka')
                 ->has('rewardClaims', 0));
     }
 
@@ -123,7 +126,7 @@ class HeadBreakerTest extends TestCase
         ]);
 
         $this->actingAs($player)
-            ->post(route('head-breaker.reward.claim'), ['reward' => 'Jus Makaci'])
+            ->post(route('head-breaker.reward.claim'), ['reward_slot' => 2])
             ->assertRedirect(route('head-breaker.index'));
         $claimId = (int) DB::table('head_breaker_reward_claims')
             ->where('user_id', $player->id)
@@ -146,6 +149,7 @@ class HeadBreakerTest extends TestCase
         $this->assertDatabaseHas('head_breaker_reward_claims', [
             'id' => $claimId,
             'reward' => 'Jus Makaci',
+            'reward_slot' => 2,
         ]);
     }
 
@@ -157,10 +161,87 @@ class HeadBreakerTest extends TestCase
         ]);
 
         $this->actingAs($player)
-            ->post(route('head-breaker.reward.claim'), ['reward' => 'Es Teh'])
-            ->assertSessionHasErrors('reward');
+            ->post(route('head-breaker.reward.claim'), ['reward_slot' => 4])
+            ->assertSessionHasErrors('reward_slot');
 
         $this->assertDatabaseCount('head_breaker_reward_claims', 0);
+    }
+
+    public function test_admin_can_change_reward_names_and_upload_private_card_images(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.reward-options.update', ['slot' => 1]), [
+                'name' => 'Kopi Spesial',
+                'image' => UploadedFile::fake()->image('kopi.png', 320, 240, 'png'),
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $option = DB::table('head_breaker_reward_options')->where('slot', 1)->firstOrFail();
+        Storage::disk('local')->assertExists($option->image_path);
+        $this->assertSame('Kopi Spesial', $option->name);
+
+        $this->actingAs($player)
+            ->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('rewardOptions.0.name', 'Kopi Spesial')
+                ->where('rewardOptions.0.imageUrl', route('head-breaker.reward.image', [
+                    'slot' => 1,
+                    'v' => strtotime($option->updated_at),
+                ])));
+        $this->get(route('head-breaker.reward.image', ['slot' => 1]))
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->assertDatabaseHas('head_breaker_reward_claims', [
+            'user_id' => $player->id,
+            'reward_slot' => 1,
+            'reward' => 'Kopi Spesial',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.reward-options.update', ['slot' => 1]), [
+                'name' => 'Kopi Baru',
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->assertDatabaseHas('head_breaker_reward_claims', [
+            'user_id' => $player->id,
+            'reward' => 'Kopi Spesial',
+        ]);
+        $this->assertDatabaseHas('head_breaker_reward_options', [
+            'slot' => 1,
+            'name' => 'Kopi Baru',
+            'image_path' => $option->image_path,
+        ]);
+    }
+
+    public function test_participants_cannot_edit_reward_options(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('admin.head-breaker.reward-options.update', ['slot' => 1]), [
+                'name' => 'Hadiah Palsu',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('head_breaker_reward_options', [
+            'slot' => 1,
+            'name' => 'Kopi Naka',
+        ]);
     }
 
     public function test_admin_can_add_characters_and_players_can_select_one(): void

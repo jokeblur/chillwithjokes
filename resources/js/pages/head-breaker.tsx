@@ -49,11 +49,15 @@ type HeadCharacter = {
     imageUrl: string;
 };
 
-type RewardName = 'Kopi Naka' | 'Jus Makaci' | 'Momoyo';
+type RewardOption = {
+    slot: number;
+    name: string;
+    imageUrl: string | null;
+};
 type RewardClaim = {
     id: number;
     playerName: string;
-    reward: RewardName;
+    reward: string;
     claimedAt: string;
     fulfilledAt: string | null;
 };
@@ -65,15 +69,14 @@ type Props = {
     headImageUrl: string | null;
     leaderboard: LeaderboardEntry[];
     selectedCharacterId: number | null;
-    rewardClaim: { reward: RewardName; fulfilledAt: string | null } | null;
+    rewardOptions: RewardOption[];
+    rewardClaim: {
+        slot: number | null;
+        reward: string;
+        fulfilledAt: string | null;
+    } | null;
     rewardClaims: RewardClaim[];
 };
-
-const HEAD_BREAKER_REWARDS: RewardName[] = [
-    'Kopi Naka',
-    'Jus Makaci',
-    'Momoyo',
-];
 
 const GAME_WIDTH = 900;
 const GAME_HEIGHT = 500;
@@ -1792,6 +1795,168 @@ function RewardClaimsCard({
     );
 }
 
+function RewardOptionEditor({ option }: { option: RewardOption }) {
+    const [name, setName] = useState(option.name);
+    const [imageFile, setImageFile] = useState<File | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState('');
+    const previewObjectUrl = useRef<string | null>(null);
+
+    useEffect(() => {
+        setName(option.name);
+    }, [option.name]);
+
+    useEffect(
+        () => () => {
+            if (previewObjectUrl.current) {
+                URL.revokeObjectURL(previewObjectUrl.current);
+            }
+        },
+        [],
+    );
+
+    function chooseRewardImage(event: ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0] ?? null;
+        event.target.value = '';
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            setMessage('Pilih foto JPG, PNG, atau WEBP.');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            setMessage('Ukuran foto hadiah maksimal 5 MB.');
+            return;
+        }
+        if (previewObjectUrl.current) {
+            URL.revokeObjectURL(previewObjectUrl.current);
+        }
+        const url = URL.createObjectURL(file);
+        previewObjectUrl.current = url;
+        setImageFile(file);
+        setPreviewUrl(url);
+        setMessage('');
+    }
+
+    function saveOption() {
+        if (saving) return;
+        setSaving(true);
+        setMessage('');
+        router.post(
+            `/admin/head-breaker/hadiah/${option.slot}`,
+            { name, image: imageFile },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (previewObjectUrl.current) {
+                        URL.revokeObjectURL(previewObjectUrl.current);
+                        previewObjectUrl.current = null;
+                    }
+                    setImageFile(null);
+                    setPreviewUrl(null);
+                    setMessage('Hadiah berhasil diperbarui.');
+                },
+                onError: (errors) =>
+                    setMessage(
+                        errors.name ??
+                            errors.image ??
+                            'Hadiah gagal diperbarui.',
+                    ),
+                onNetworkError: () => {
+                    setMessage('Koneksi terputus. Hadiah belum diperbarui.');
+                    return false;
+                },
+                onHttpException: () => {
+                    setMessage('Server belum merespons. Coba simpan lagi.');
+                    return false;
+                },
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    return (
+        <div className="head-breaker-reward-option">
+            <div className="head-breaker-reward-option-preview">
+                {previewUrl || option.imageUrl ? (
+                    <img
+                        src={previewUrl ?? option.imageUrl ?? ''}
+                        alt={`Foto hadiah ${name}`}
+                    />
+                ) : (
+                    <span aria-hidden="true">🎁</span>
+                )}
+            </div>
+            <label
+                className="head-breaker-name-label"
+                htmlFor={`head-breaker-reward-name-${option.slot}`}
+            >
+                Hadiah {option.slot}
+            </label>
+            <input
+                id={`head-breaker-reward-name-${option.slot}`}
+                className="head-breaker-name-input"
+                value={name}
+                maxLength={60}
+                onChange={(event) => setName(event.target.value)}
+            />
+            <label
+                className="head-breaker-secondary head-breaker-reward-image-label"
+                htmlFor={`head-breaker-reward-image-${option.slot}`}
+            >
+                <Upload size={15} />
+                {imageFile ? 'Ganti foto' : 'Pilih foto hadiah'}
+            </label>
+            <input
+                id={`head-breaker-reward-image-${option.slot}`}
+                className="head-breaker-file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={chooseRewardImage}
+            />
+            <button
+                className="head-breaker-primary head-breaker-reward-save"
+                type="button"
+                disabled={saving || name.trim() === ''}
+                onClick={saveOption}
+            >
+                {saving ? 'Menyimpan...' : 'Simpan hadiah'}
+            </button>
+            {message && (
+                <small
+                    className="head-breaker-reward-editor-message"
+                    role="status"
+                >
+                    {message}
+                </small>
+            )}
+        </div>
+    );
+}
+
+function RewardOptionsAdminCard({ options }: { options: RewardOption[] }) {
+    return (
+        <section className="head-breaker-card head-breaker-reward-settings">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">
+                        HADIAH LEVEL 3
+                    </span>
+                    <h2>Atur pilihan hadiah</h2>
+                </div>
+                <Gift size={19} />
+            </div>
+            <p>Ubah nama dan foto yang tampil pada kartu hadiah.</p>
+            <div className="head-breaker-reward-option-list">
+                {options.map((option) => (
+                    <RewardOptionEditor key={option.slot} option={option} />
+                ))}
+            </div>
+        </section>
+    );
+}
+
 export default function HeadBreaker({
     bestScore,
     canManageCharacter,
@@ -1799,6 +1964,7 @@ export default function HeadBreaker({
     headImageUrl,
     leaderboard,
     selectedCharacterId: initialSelectedCharacterId,
+    rewardOptions,
     rewardClaim,
     rewardClaims,
 }: Props) {
@@ -1816,7 +1982,9 @@ export default function HeadBreaker({
     const [levelTime, setLevelTime] = useState<number | null>(null);
     const [levelComplete, setLevelComplete] = useState(false);
     const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
-    const [rewardReveal, setRewardReveal] = useState<RewardName | null>(null);
+    const [rewardRevealSlot, setRewardRevealSlot] = useState<number | null>(
+        null,
+    );
     const [claimingReward, setClaimingReward] = useState(false);
     const [rewardClaimError, setRewardClaimError] = useState('');
     const [fulfillingClaimId, setFulfillingClaimId] = useState<number | null>(
@@ -2013,25 +2181,26 @@ export default function HeadBreaker({
         setLevelTime(0);
         setPlaying(false);
         setFinished(true);
-        setRewardReveal(rewardClaim?.reward ?? null);
+        setRewardRevealSlot(null);
         setRewardClaimError('');
         setRewardDialogOpen(true);
         saveScore(score);
     }
 
-    function claimReward(reward: RewardName) {
+    function claimReward(slot: number) {
         if (claimingReward || rewardClaim) return;
         setClaimingReward(true);
         setRewardClaimError('');
         router.post(
             '/head-breaker/hadiah',
-            { reward },
+            { reward_slot: slot },
             {
                 preserveScroll: true,
-                onSuccess: () => setRewardReveal(reward),
+                onSuccess: () => setRewardRevealSlot(slot),
                 onError: (errors) =>
                     setRewardClaimError(
-                        errors.reward ?? 'Hadiah gagal dipilih. Coba lagi.',
+                        errors.reward_slot ??
+                            'Hadiah gagal dipilih. Coba lagi.',
                     ),
                 onNetworkError: () => {
                     setRewardClaimError(
@@ -2751,6 +2920,11 @@ export default function HeadBreaker({
                                     onFulfill={fulfillReward}
                                 />
                             )}
+                            {canManageCharacter && (
+                                <RewardOptionsAdminCard
+                                    options={rewardOptions}
+                                />
+                            )}
                             <LeaderboardCard
                                 leaderboard={leaderboardState}
                                 error={leaderboardError}
@@ -2778,22 +2952,22 @@ export default function HeadBreaker({
                             : 'Pilih satu kartu tertutup untuk membuka hadiah. Pilihan hanya bisa dilakukan satu kali.'}
                     </DialogDescription>
                     <div className="head-breaker-reward-grid">
-                        {HEAD_BREAKER_REWARDS.map((reward, index) => {
-                            const revealedReward =
-                                rewardReveal ?? rewardClaim?.reward ?? null;
-                            const revealed = revealedReward === reward;
-                            const hasChosen = revealedReward !== null;
+                        {rewardOptions.map((option, index) => {
+                            const revealed = rewardRevealSlot === option.slot;
+                            const hasChosen =
+                                rewardRevealSlot !== null ||
+                                rewardClaim !== null;
 
                             return (
                                 <button
-                                    key={reward}
+                                    key={option.slot}
                                     type="button"
                                     className={`head-breaker-reward-card ${
                                         revealed ? 'is-revealed' : 'is-hidden'
                                     }`}
                                     aria-label={
                                         revealed
-                                            ? `Hadiah terpilih: ${reward}`
+                                            ? `Hadiah terpilih: ${option.name}`
                                             : `Pilih kartu hadiah ${index + 1}`
                                     }
                                     disabled={
@@ -2801,11 +2975,17 @@ export default function HeadBreaker({
                                         claimingReward ||
                                         savingScore
                                     }
-                                    onClick={() => claimReward(reward)}
+                                    onClick={() => claimReward(option.slot)}
                                 >
-                                    <span>{revealed ? '🎉' : '🎁'}</span>
+                                    {revealed && option.imageUrl ? (
+                                        <img src={option.imageUrl} alt="" />
+                                    ) : (
+                                        <span>{revealed ? '🎉' : '🎁'}</span>
+                                    )}
                                     <strong>
-                                        {revealed ? reward : 'Kartu tertutup'}
+                                        {revealed
+                                            ? option.name
+                                            : 'Kartu tertutup'}
                                     </strong>
                                 </button>
                             );
@@ -2960,6 +3140,9 @@ export default function HeadBreaker({
                             fulfillingClaimId={fulfillingClaimId}
                             onFulfill={fulfillReward}
                         />
+                    )}
+                    {canManageCharacter && (
+                        <RewardOptionsAdminCard options={rewardOptions} />
                     )}
                 </DialogContent>
             </Dialog>
