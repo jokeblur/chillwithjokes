@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
+    ChartNoAxesCombined,
     Gamepad2,
     Home,
     Images,
@@ -42,6 +43,7 @@ export function TripNavigation({
         | 'info'
         | 'gallery'
         | 'participants'
+        | 'activity'
         | 'profile';
 }) {
     const { auth } = usePage().props;
@@ -86,6 +88,16 @@ export function TripNavigation({
                 >
                     <CalendarDays size={19} />
                     <span>Rundown</span>
+                </Link>
+            )}
+            {auth.user?.role === 'admin' && (
+                <Link
+                    href="/admin/laporan-aktivitas"
+                    className={current === 'activity' ? 'trip-nav-active' : ''}
+                    aria-current={current === 'activity' ? 'page' : undefined}
+                >
+                    <ChartNoAxesCombined size={19} />
+                    <span>Laporan aktivitas</span>
                 </Link>
             )}
             {auth.user?.role === 'admin' && (

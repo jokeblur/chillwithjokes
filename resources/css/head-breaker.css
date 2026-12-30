@@ -258,6 +258,74 @@
     touch-action: none;
 }
 
+.head-breaker-pause-toggle {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 3;
+    display: grid;
+    width: 3rem;
+    height: 3rem;
+    place-items: center;
+    padding: 0;
+    color: #fffefa;
+    background: rgba(13, 67, 44, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(13, 67, 44, 0.28);
+    backdrop-filter: blur(12px);
+    cursor: pointer;
+}
+
+.head-breaker-pause-toggle:hover {
+    background: rgba(40, 93, 70, 0.96);
+}
+
+.head-breaker-pause-whale {
+    font-size: 25px;
+    line-height: 1;
+}
+
+.head-breaker-pause-toggle:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.head-breaker-pause-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    background: rgba(5, 21, 16, 0.28);
+    pointer-events: none;
+}
+
+.head-breaker-pause-message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.head-breaker-pause-message img {
+    display: block;
+    width: 108px;
+    max-width: 28vw;
+    height: auto;
+    filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.3));
+}
+
+.head-breaker-pause-overlay span {
+    padding: 10px 16px;
+    color: #fffefa;
+    background: rgba(13, 67, 44, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
+}
+
 .head-breaker-overlay {
     position: absolute;
     inset: 0;
@@ -910,6 +978,140 @@
     padding: 10px 0 0;
     border: 0;
     box-shadow: none;
+}
+
+.head-breaker-rescue-settings > p {
+    margin: 10px 0 0;
+    color: #788477;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.head-breaker-rescue-save {
+    width: 100%;
+    min-height: 38px;
+    margin-top: 10px;
+}
+
+.head-breaker-rescue-question-list {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.head-breaker-rescue-question-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px;
+    background: #f8f7f1;
+    border-radius: 10px;
+}
+
+.head-breaker-rescue-question-list li > span {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+}
+
+.head-breaker-rescue-question-list strong {
+    overflow-wrap: anywhere;
+    color: #315d46;
+    font-size: 11px;
+}
+
+.head-breaker-rescue-question-list small {
+    color: #788477;
+    font-size: 9px;
+}
+
+.head-breaker-rescue-question-list button {
+    flex: 0 0 auto;
+    padding: 7px 9px;
+    color: #365944;
+    background: #edf3eb;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 9px;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.head-breaker-rescue-question-list button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.head-breaker-rescue-overlay-card {
+    max-height: calc(100% - 8px);
+    overflow-y: auto;
+}
+
+.head-breaker-rescue-overlay-card .head-breaker-rescue-question {
+    margin: 8px 0 12px;
+    color: #fffefa;
+    font-size: 16px;
+}
+
+.head-breaker-rescue-overlay-card .head-breaker-rescue-remaining {
+    margin: -8px 0 14px;
+    color: #f3c46a;
+    font-size: 11px;
+}
+
+.head-breaker-rescue-overlay-card .head-breaker-rescue-countdown {
+    margin: 0 0 10px;
+    color: #f3c46a;
+}
+
+.head-breaker-rescue-overlay-card .head-breaker-name-label {
+    margin: 0 0 5px;
+    color: #fffefa;
+    text-align: left;
+}
+
+.head-breaker-rescue-form {
+    display: grid;
+    gap: 8px;
+}
+
+.head-breaker-rescue-form .head-breaker-rescue-save {
+    margin-top: 2px;
+}
+
+.head-breaker-rescue-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 2px;
+}
+
+.head-breaker-rescue-actions .head-breaker-secondary {
+    width: auto;
+}
+
+.head-breaker-rescue-question {
+    margin: 2px 0 0;
+    color: #315d46;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.45;
+}
+
+.head-breaker-rescue-countdown {
+    margin: 0;
+    color: #a33c35;
+    font-size: 13px;
+    text-align: center;
+}
+
+.head-breaker-rescue-countdown strong {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1100px) {

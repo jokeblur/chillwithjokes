@@ -5,6 +5,7 @@ import {
     Gamepad2,
     Gift,
     LogOut,
+    Play,
     RotateCcw,
     Smile,
     Trash2,
@@ -66,6 +67,19 @@ type RewardCompletionResult = {
     winnerPosition: number | null;
 };
 
+type RescueQuestion = {
+    id: number;
+    question: string;
+    isActive: boolean;
+};
+
+type RescueChallenge = {
+    id: number;
+    question: string;
+    expiresAt: number;
+    serverTime: number;
+};
+
 type Props = {
     bestScore: number;
     canManageCharacter: boolean;
@@ -80,6 +94,7 @@ type Props = {
         fulfilledAt: string | null;
     } | null;
     rewardClaims: RewardClaim[];
+    rescueQuestions: RescueQuestion[];
 };
 
 const GAME_WIDTH = 900;
@@ -90,6 +105,20 @@ const SPEED_INCREASE_PER_LEVEL = 0.1;
 const PADDLE_SHRINK_PER_LEVEL = 0.08;
 const MIN_PADDLE_WIDTH_RATIO = 0.4;
 const BALL_SPLIT_COUNTS = [3, 5, 10] as const;
+const LEVEL_3_SUPPORT_HEAD_COUNT = 2;
+const LEVEL_3_TOTAL_HEAD_COUNT = LEVEL_3_SUPPORT_HEAD_COUNT + 1;
+const LEVEL_3_ACTIVE_POCKET_COUNT = 2;
+const LEVEL_3_ZOOM_SPAWN_LIMIT = 3;
+const LEVEL_3_ZOOM_FIRST_SPAWN_SECONDS = 30;
+const LEVEL_3_ZOOM_SPAWN_INTERVAL_SECONDS = 60;
+const LEVEL_3_ZOOM_MULTIPLIER = 3;
+const TOP_SPEED_MULTIPLIER = 2;
+const TOP_SPEED_DURATION_SECONDS = 5;
+const RESCUE_CHANCES_PER_GAME = 2;
+const LEVEL_3_DURATION_SECONDS = 180;
+const LEVEL_3_ATTEMPTS_PER_GAME = 2;
+const LEVEL_3_MAX_SPEED_MULTIPLIER = 1.75;
+const LEVEL_3_RETRY_SCORE = 1000;
 
 function getPaddleWidth(gameWidth: number, score: number): number {
     const baseWidth = Math.min(
@@ -181,6 +210,21 @@ function isRewardCompletionResult(
     );
 }
 
+function isRescueChallenge(value: unknown): value is RescueChallenge {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'id' in value &&
+        typeof value.id === 'number' &&
+        'question' in value &&
+        typeof value.question === 'string' &&
+        'expiresAt' in value &&
+        typeof value.expiresAt === 'number' &&
+        'serverTime' in value &&
+        typeof value.serverTime === 'number'
+    );
+}
+
 async function cropHead(file: File): Promise<File> {
     const source = await createImageBitmap(file);
     const cropSize = Math.min(source.width, source.height);
@@ -237,8 +281,9 @@ type GameBall = {
     rotationDirection: number;
     isPlayerBall: boolean;
     image: HTMLImageElement | null;
-    sizeEffect: 'grow' | 'shrink' | null;
+    sizeEffect: 'grow' | 'shrink' | 'zoom' | null;
     sizeEffectUntil: number;
+    speedBoostUntil?: number;
     lastCollisionAt: number;
     protectedHead: boolean;
 };
@@ -374,6 +419,7 @@ function playBombExplosion(audio: GameAudio) {
 
 function ArkanoidCanvas({
     playing,
+    paused,
     startLevel,
     initialScore,
     supportCharacterIds,
@@ -381,6 +427,7 @@ function ArkanoidCanvas({
     characters,
     selectedCharacterId,
     onGameOver,
+    onHeadFell,
     onScoreChange,
     onPaddleBounce,
     onWallBounce,
@@ -393,6 +440,7 @@ function ArkanoidCanvas({
     onLevel3SelectionRequest,
 }: {
     playing: boolean;
+    paused: boolean;
     startLevel: number;
     initialScore: number;
     supportCharacterIds: number[];
@@ -400,6 +448,7 @@ function ArkanoidCanvas({
     characters: HeadCharacter[];
     selectedCharacterId: number | null;
     onGameOver: (score: number) => void;
+    onHeadFell: (score: number, resume: (score: number) => void) => void;
     onScoreChange: (score: number) => void;
     onPaddleBounce: () => void;
     onWallBounce: () => void;
@@ -412,7 +461,9 @@ function ArkanoidCanvas({
     onLevel3SelectionRequest: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const pausedRef = useRef(paused);
     const onGameOverRef = useRef(onGameOver);
+    const onHeadFellRef = useRef(onHeadFell);
     const onScoreChangeRef = useRef(onScoreChange);
     const onPaddleBounceRef = useRef(onPaddleBounce);
     const onWallBounceRef = useRef(onWallBounce);
@@ -429,6 +480,8 @@ function ArkanoidCanvas({
     const supportHeadImagesRef = useRef<HTMLImageElement[]>([]);
 
     onGameOverRef.current = onGameOver;
+    pausedRef.current = paused;
+    onHeadFellRef.current = onHeadFell;
     onScoreChangeRef.current = onScoreChange;
     onPaddleBounceRef.current = onPaddleBounce;
     onWallBounceRef.current = onWallBounce;
@@ -503,10 +556,10 @@ function ArkanoidCanvas({
         let gameWidth = bounds.width || GAME_WIDTH;
         let gameHeight = bounds.height || GAME_HEIGHT;
         let ballRadius = Math.max(20, Math.min(28, gameWidth * 0.031));
-        let paddleWidth = getPaddleWidth(gameWidth, 0);
+        let paddleWidth = getPaddleWidth(gameWidth, initialScore);
         let paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
         let paddleY =
-            gameHeight - paddleHeight - Math.max(28, gameHeight * 0.06);
+            gameHeight - paddleHeight - Math.max(48, gameHeight * 0.12);
 
         let ratio = Math.min(window.devicePixelRatio || 1, 2);
         gameCanvas.width = Math.round(gameWidth * ratio);
@@ -517,13 +570,15 @@ function ArkanoidCanvas({
             balls: GameBall[];
             score: number;
             paddleX: number;
+            paddleTargetX: number;
+            waitingForLaunch: boolean;
         } = {
             balls: [
                 {
                     x: gameWidth / 2,
-                    y: gameHeight * 0.36,
-                    vx: gameWidth * 0.21,
-                    vy: gameWidth * 0.23,
+                    y: paddleY - ballRadius,
+                    vx: 0,
+                    vy: 0,
                     rotation: 0,
                     rotationDirection: 1,
                     isPlayerBall: true,
@@ -536,6 +591,8 @@ function ArkanoidCanvas({
             ],
             score: initialScore,
             paddleX: gameWidth / 2,
+            paddleTargetX: gameWidth / 2,
+            waitingForLaunch: true,
         };
         const bombRadius = 18;
         const bomb = {
@@ -550,7 +607,7 @@ function ArkanoidCanvas({
             y: Math.max(42, powerUpRadius + 18),
             active: false,
             hasSpawned: false,
-            kind: null as 'grow' | 'shrink' | null,
+            kind: null as 'grow' | 'shrink' | 'speed' | 'zoom' | null,
         };
         type LevelBrick = {
             x: number;
@@ -565,12 +622,17 @@ function ArkanoidCanvas({
         const levelHole = {
             x: gameWidth / 2,
             y: 48,
-            radius: 36,
+            radius: ballRadius,
             active: false,
         };
         let level = startLevel;
         let level3StartedAt: number | null = null;
-        let lastLevelTime = 180;
+        let level3PocketPhase = false;
+        let level3PottedHeads = 0;
+        let level3PocketPositions: { x: number; y: number }[] = [];
+        let level3ZoomSpawnCount = 0;
+        let nextLevel3ZoomSpawnAt = 0;
+        let lastLevelTime = LEVEL_3_DURATION_SECONDS;
         let nextBombMove = 6;
         let nextPowerUpMove = 6;
         let elapsedGameTime = 0;
@@ -646,14 +708,20 @@ function ArkanoidCanvas({
             nextBombMove = elapsedGameTime + 6;
         }
 
-        function placePowerUp() {
+        function placePowerUp(kind?: 'zoom') {
             const position = findSafeItemPosition(
                 powerUpRadius,
                 bomb.active ? bomb : null,
             );
             powerUp.x = position.x;
             powerUp.y = position.y;
-            powerUp.kind = Math.random() < 0.5 ? 'grow' : 'shrink';
+            powerUp.kind =
+                kind ??
+                (level === 3
+                    ? 'speed'
+                    : Math.random() < 0.5
+                      ? 'grow'
+                      : 'shrink');
             powerUp.active = true;
             powerUp.hasSpawned = true;
             nextPowerUpMove = elapsedGameTime + 6;
@@ -670,27 +738,43 @@ function ArkanoidCanvas({
         }
 
         function placeLevelHole() {
-            const minX = levelHole.radius + 20;
-            const maxX = Math.max(minX, gameWidth - levelHole.radius - 20);
-            levelHole.x = minX + Math.random() * Math.max(1, maxX - minX);
-            levelHole.y = 48;
+            const positions = getLevel12HolePositions();
+            const position =
+                positions[Math.floor(Math.random() * positions.length)];
+            if (!position) return;
+            levelHole.x = position.x;
+            levelHole.y = position.y;
+            levelHole.radius = ballRadius;
             levelHole.active = true;
         }
 
         function enterLevel2() {
             level = 2;
             levelHole.active = false;
-            const columns = gameWidth < 500 ? 5 : 7;
-            const rows = 4;
-            const gap = 7;
-            const margin = 18;
+            const columns = gameWidth < 500 ? 7 : 10;
+            const rows = 5;
+            const gap = 6;
+            const margin = 16;
             const brickWidth =
                 (gameWidth - margin * 2 - gap * (columns - 1)) / columns;
-            const brickHeight = 24;
+            const brickHeight = 18;
             bricks = [];
+            const stoneBrickCount = Math.max(
+                1,
+                Math.round(columns * rows * 0.2),
+            );
+            const stoneBrickIndices = new Set<number>();
+            while (stoneBrickIndices.size < stoneBrickCount) {
+                stoneBrickIndices.add(
+                    Math.floor(Math.random() * columns * rows),
+                );
+            }
             for (let row = 0; row < rows; row++) {
                 for (let column = 0; column < columns; column++) {
-                    const hitPoints = 1 + Math.floor(Math.random() * 3);
+                    const brickIndex = row * columns + column;
+                    const hitPoints = stoneBrickIndices.has(brickIndex)
+                        ? 5
+                        : 1 + Math.floor(Math.random() * 3);
                     bricks.push({
                         x: margin + column * (brickWidth + gap),
                         y: 42 + row * (brickHeight + gap),
@@ -711,13 +795,20 @@ function ArkanoidCanvas({
             levelHole.active = false;
             bomb.active = false;
             powerUp.active = false;
-            if (supportCharacterIds.length !== 3) {
+            powerUp.hasSpawned = false;
+            powerUp.kind = null;
+            level3PocketPhase = false;
+            level3PottedHeads = 0;
+            level3PocketPositions = [];
+            level3ZoomSpawnCount = 0;
+            nextLevel3ZoomSpawnAt = 0;
+            if (supportCharacterIds.length !== LEVEL_3_SUPPORT_HEAD_COUNT) {
                 onLevel3SelectionRequestRef.current();
                 return;
             }
-            level3StartedAt = elapsedGameTime;
-            lastLevelTime = 180;
-            onLevelTimeChangeRef.current(180);
+            level3StartedAt = null;
+            lastLevelTime = LEVEL_3_DURATION_SECONDS;
+            onLevelTimeChangeRef.current(LEVEL_3_DURATION_SECONDS);
             onLevelChangeRef.current(3);
 
             const selectedImages = supportCharacterIds
@@ -734,9 +825,9 @@ function ArkanoidCanvas({
             state.balls = [
                 {
                     x: gameWidth / 2,
-                    y: gameHeight * 0.36,
-                    vx: speedForLevel(),
-                    vy: -speedForLevel() * 0.8,
+                    y: paddleY - ballRadius,
+                    vx: 0,
+                    vy: 0,
                     rotation: 0,
                     rotationDirection: 1,
                     isPlayerBall: true,
@@ -774,25 +865,75 @@ function ArkanoidCanvas({
                     lastCollisionAt: 0,
                     protectedHead: true,
                 },
-                {
-                    x: gameWidth * 0.75,
-                    y: gameHeight * 0.3,
-                    vx: speedForLevel(),
-                    vy: -speedForLevel() * 0.8,
-                    rotation: 0,
-                    rotationDirection: -1,
-                    isPlayerBall: false,
-                    image: selectedImages[2] ?? headImageRef.current,
-                    sizeEffect: null,
-                    sizeEffectUntil: 0,
-                    lastCollisionAt: 0,
-                    protectedHead: true,
-                },
             ];
         }
 
         function speedForLevel(): number {
             return Math.max(150, gameWidth * 0.32);
+        }
+
+        function getBilliardPocketPositions() {
+            const inset = ballRadius * 0.5;
+            return [
+                { x: inset, y: inset },
+                { x: gameWidth / 2, y: inset },
+                { x: gameWidth - inset, y: inset },
+                { x: inset, y: gameHeight - inset },
+                { x: gameWidth / 2, y: gameHeight - inset },
+                { x: gameWidth - inset, y: gameHeight - inset },
+            ];
+        }
+
+        function getLevel12HolePositions() {
+            const inset = ballRadius * 0.5;
+            return [
+                { x: gameWidth / 2, y: inset },
+                { x: inset, y: gameHeight / 2 },
+                { x: gameWidth - inset, y: gameHeight / 2 },
+            ];
+        }
+
+        function chooseRandomPositions(
+            positions: { x: number; y: number }[],
+            count: number,
+        ) {
+            const remaining = [...positions];
+            const selected: { x: number; y: number }[] = [];
+
+            while (selected.length < count && remaining.length > 0) {
+                const index = Math.floor(Math.random() * remaining.length);
+                const [position] = remaining.splice(index, 1);
+                if (position) selected.push(position);
+            }
+
+            return selected;
+        }
+
+        function distanceToSegment(
+            point: { x: number; y: number },
+            start: { x: number; y: number },
+            end: { x: number; y: number },
+        ): number {
+            const deltaX = end.x - start.x;
+            const deltaY = end.y - start.y;
+            const lengthSquared = deltaX ** 2 + deltaY ** 2;
+            const projection =
+                lengthSquared === 0
+                    ? 0
+                    : Math.max(
+                          0,
+                          Math.min(
+                              1,
+                              ((point.x - start.x) * deltaX +
+                                  (point.y - start.y) * deltaY) /
+                                  lengthSquared,
+                          ),
+                      );
+
+            return Math.hypot(
+                point.x - (start.x + projection * deltaX),
+                point.y - (start.y + projection * deltaY),
+            );
         }
 
         if (startLevel === 2) {
@@ -815,11 +956,17 @@ function ArkanoidCanvas({
                 ball.vy *= scaleY;
             });
             state.paddleX *= scaleX;
+            state.paddleTargetX *= scaleX;
+            level3PocketPositions.forEach((pocket) => {
+                pocket.x *= scaleX;
+                pocket.y *= scaleY;
+            });
             ballRadius = Math.max(20, Math.min(28, gameWidth * 0.031));
+            levelHole.radius = ballRadius;
             paddleWidth = getPaddleWidth(gameWidth, state.score);
             paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
             paddleY =
-                gameHeight - paddleHeight - Math.max(28, gameHeight * 0.06);
+                gameHeight - paddleHeight - Math.max(48, gameHeight * 0.12);
             if (bomb.active) {
                 bomb.x = Math.max(
                     bombRadius + 8,
@@ -848,6 +995,13 @@ function ArkanoidCanvas({
                         levelHole.x * scaleX,
                     ),
                 );
+                levelHole.y = Math.max(
+                    levelHole.radius,
+                    Math.min(
+                        gameHeight - levelHole.radius,
+                        levelHole.y * scaleY,
+                    ),
+                );
             }
             bricks.forEach((brick) => {
                 brick.x *= scaleX;
@@ -867,17 +1021,48 @@ function ArkanoidCanvas({
         const resizeObserver = new ResizeObserver(resizeGame);
 
         function movePaddle(event: PointerEvent) {
+            if (pausedRef.current) return;
             const bounds = gameCanvas.getBoundingClientRect();
             if (bounds.width === 0) return;
             const x =
                 ((event.clientX - bounds.left) / bounds.width) * gameWidth;
-            state.paddleX = Math.max(
+            const targetX = Math.max(
                 paddleWidth / 2,
                 Math.min(gameWidth - paddleWidth / 2, x),
             );
+            if (level === 3) {
+                state.paddleTargetX = targetX;
+            } else {
+                state.paddleX = targetX;
+                state.paddleTargetX = targetX;
+            }
+        }
+
+        function launchAttachedBall(event: PointerEvent) {
+            if (pausedRef.current || !state.waitingForLaunch) return;
+            movePaddle(event);
+            const ball = state.balls.find((item) => item.isPlayerBall);
+            if (!ball) return;
+
+            state.waitingForLaunch = false;
+            ball.x = state.paddleX;
+            ball.y = paddleY - getBallRadius(ball);
+            ball.vx = gameWidth * 0.18;
+            ball.vy = -gameWidth * 0.3;
+            if (level === 3 && level3StartedAt === null) {
+                level3StartedAt = elapsedGameTime;
+                nextLevel3ZoomSpawnAt =
+                    elapsedGameTime + LEVEL_3_ZOOM_FIRST_SPAWN_SECONDS;
+                nextPowerUpMove =
+                    elapsedGameTime + TOP_SPEED_DURATION_SECONDS + 1;
+                lastLevelTime = LEVEL_3_DURATION_SECONDS;
+                onLevelTimeChangeRef.current(LEVEL_3_DURATION_SECONDS);
+            }
+            previousTime = null;
         }
 
         function keyDown(event: KeyboardEvent) {
+            if (pausedRef.current) return;
             if (
                 ['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D'].includes(
                     event.key,
@@ -899,7 +1084,14 @@ function ArkanoidCanvas({
 
         function getBallRadius(ball: GameBall): number {
             if (ball.sizeEffectUntil > elapsedGameTime) {
-                return ballRadius * (ball.sizeEffect === 'grow' ? 1.55 : 0.65);
+                return (
+                    ballRadius *
+                    (ball.sizeEffect === 'zoom'
+                        ? LEVEL_3_ZOOM_MULTIPLIER
+                        : ball.sizeEffect === 'grow'
+                          ? 1.55
+                          : 0.65)
+                );
             }
             if (ball.sizeEffect !== null) {
                 ball.sizeEffect = null;
@@ -991,9 +1183,16 @@ function ArkanoidCanvas({
                         }
 
                         for (const ball of [first, second]) {
-                            const ballSpeed = Math.hypot(ball.vx, ball.vy) || 1;
-                            ball.vx = (ball.vx / ballSpeed) * commonSpeed;
-                            ball.vy = (ball.vy / ballSpeed) * commonSpeed;
+                            const currentSpeed =
+                                Math.hypot(ball.vx, ball.vy) || 1;
+                            const targetSpeed =
+                                commonSpeed *
+                                (level === 3 &&
+                                (ball.speedBoostUntil ?? 0) > elapsedGameTime
+                                    ? TOP_SPEED_MULTIPLIER
+                                    : 1);
+                            ball.vx = (ball.vx / currentSpeed) * targetSpeed;
+                            ball.vy = (ball.vy / currentSpeed) * targetSpeed;
                         }
                     }
                 }
@@ -1059,8 +1258,22 @@ function ArkanoidCanvas({
                 ctx.fillStyle = '#071411';
                 ctx.fill();
                 ctx.strokeStyle = '#b6d1bd';
-                ctx.lineWidth = 4;
+                ctx.lineWidth = 2;
                 ctx.stroke();
+                ctx.restore();
+            }
+
+            if (level === 3 && level3PocketPhase) {
+                ctx.save();
+                ctx.fillStyle = '#06100e';
+                ctx.strokeStyle = '#b6d1bd';
+                ctx.lineWidth = 2;
+                level3PocketPositions.forEach((pocket) => {
+                    ctx.beginPath();
+                    ctx.arc(pocket.x, pocket.y, ballRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                });
                 ctx.restore();
             }
 
@@ -1068,12 +1281,20 @@ function ArkanoidCanvas({
                 bricks.forEach((brick) => {
                     if (!brick.active) return;
                     ctx.save();
-                    ctx.fillStyle =
-                        brick.hitPoints === 3
-                            ? '#5f432c'
-                            : brick.hitPoints === 2
-                              ? '#8e6a43'
-                              : '#c3a46f';
+                    const isStoneBrick = brick.maxHitPoints === 5;
+                    ctx.fillStyle = isStoneBrick
+                        ? brick.hitPoints >= 4
+                            ? '#606a6d'
+                            : brick.hitPoints === 3
+                              ? '#737d80'
+                              : brick.hitPoints === 2
+                                ? '#858e90'
+                                : '#a0a7a7'
+                        : brick.hitPoints === 3
+                          ? '#5f432c'
+                          : brick.hitPoints === 2
+                            ? '#8e6a43'
+                            : '#c3a46f';
                     ctx.beginPath();
                     ctx.roundRect(
                         brick.x,
@@ -1083,7 +1304,7 @@ function ArkanoidCanvas({
                         5,
                     );
                     ctx.fill();
-                    ctx.strokeStyle = '#c5a77a';
+                    ctx.strokeStyle = isStoneBrick ? '#c7ceca' : '#c5a77a';
                     ctx.lineWidth = 2;
                     ctx.stroke();
                     ctx.restore();
@@ -1105,7 +1326,11 @@ function ArkanoidCanvas({
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(
-                    powerUp.kind === 'grow' ? '🔍' : '🧪',
+                    powerUp.kind === 'grow' || powerUp.kind === 'zoom'
+                        ? '🔍'
+                        : powerUp.kind === 'shrink'
+                          ? '🧪'
+                          : '⚡',
                     powerUp.x,
                     powerUp.y,
                 );
@@ -1159,9 +1384,59 @@ function ArkanoidCanvas({
                 }
                 ctx.restore();
             });
+
+            if (level3PocketPhase) {
+                ctx.save();
+                ctx.font = '600 14px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const message = `Masukkan semua kepala ke lubang (${level3PottedHeads}/${LEVEL_3_TOTAL_HEAD_COUNT})`;
+                const messageWidth = ctx.measureText(message).width + 28;
+                ctx.fillStyle = 'rgba(7, 20, 17, 0.82)';
+                ctx.beginPath();
+                ctx.roundRect(
+                    (gameWidth - messageWidth) / 2,
+                    20,
+                    messageWidth,
+                    34,
+                    17,
+                );
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.fillText(message, gameWidth / 2, 37);
+                ctx.restore();
+            }
+
+            if (state.waitingForLaunch) {
+                ctx.save();
+                ctx.font = '600 14px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const message = 'Klik papan untuk mulai bergerak';
+                const messageWidth = ctx.measureText(message).width + 28;
+                ctx.fillStyle = 'rgba(7, 20, 17, 0.82)';
+                ctx.beginPath();
+                ctx.roundRect(
+                    (gameWidth - messageWidth) / 2,
+                    20,
+                    messageWidth,
+                    34,
+                    17,
+                );
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.fillText(message, gameWidth / 2, 37);
+                ctx.restore();
+            }
         }
 
         function frame(time: number) {
+            if (pausedRef.current) {
+                previousTime = null;
+                keys.clear();
+                animationFrame = window.requestAnimationFrame(frame);
+                return;
+            }
             const elapsed =
                 previousTime === null
                     ? 0
@@ -1182,29 +1457,61 @@ function ArkanoidCanvas({
                 movePowerUp();
             }
 
-            if (level === 3 && level3StartedAt !== null) {
+            if (level === 3 && level3StartedAt !== null && !level3PocketPhase) {
                 const remaining = Math.max(
                     0,
-                    Math.ceil(180 - (elapsedGameTime - level3StartedAt)),
+                    Math.ceil(
+                        LEVEL_3_DURATION_SECONDS -
+                            (elapsedGameTime - level3StartedAt),
+                    ),
                 );
                 if (remaining !== lastLevelTime) {
                     lastLevelTime = remaining;
                     onLevelTimeChangeRef.current(remaining);
                 }
                 if (remaining === 0) {
-                    onLevelCompleteRef.current();
-                    return;
+                    level3PocketPhase = true;
+                    level3PocketPositions = chooseRandomPositions(
+                        getBilliardPocketPositions(),
+                        LEVEL_3_ACTIVE_POCKET_COUNT,
+                    );
+                    powerUp.active = false;
+                    powerUp.kind = null;
                 }
             }
 
+            const level3ElapsedTime =
+                level === 3 && level3StartedAt !== null
+                    ? Math.max(0, elapsedGameTime - level3StartedAt)
+                    : 0;
+            const level3SpeedMultiplier =
+                1 +
+                Math.min(level3ElapsedTime / LEVEL_3_DURATION_SECONDS, 1) *
+                    (LEVEL_3_MAX_SPEED_MULTIPLIER - 1);
+            const paddleSpeed = 620 * (level === 3 ? level3SpeedMultiplier : 1);
             const movingLeft = keys.has('arrowleft') || keys.has('a');
             const movingRight = keys.has('arrowright') || keys.has('d');
             if (movingLeft !== movingRight) {
-                state.paddleX += (movingRight ? 1 : -1) * 620 * elapsed;
+                const movement = (movingRight ? 1 : -1) * paddleSpeed * elapsed;
+                if (level === 3) {
+                    state.paddleTargetX += movement;
+                } else {
+                    state.paddleX += movement;
+                }
+            }
+            if (level === 3) {
+                const targetDistance = state.paddleTargetX - state.paddleX;
+                state.paddleX +=
+                    Math.sign(targetDistance) *
+                    Math.min(Math.abs(targetDistance), paddleSpeed * elapsed);
             }
             state.paddleX = Math.max(
                 paddleWidth / 2,
                 Math.min(gameWidth - paddleWidth / 2, state.paddleX),
+            );
+            state.paddleTargetX = Math.max(
+                paddleWidth / 2,
+                Math.min(gameWidth - paddleWidth / 2, state.paddleTargetX),
             );
 
             const difficultyLevel = Math.floor(
@@ -1212,11 +1519,15 @@ function ArkanoidCanvas({
             );
             const baseSpeed = Math.max(
                 150,
-                gameWidth * 0.32 + elapsedGameTime * gameWidth * 0.0133,
+                gameWidth * 0.32 +
+                    (level === 3 ? 0 : elapsedGameTime * gameWidth * 0.0133),
             );
             const speed = Math.min(
                 gameWidth * 0.88,
-                baseSpeed * (1 + difficultyLevel * SPEED_INCREASE_PER_LEVEL),
+                baseSpeed *
+                    (level === 3
+                        ? level3SpeedMultiplier
+                        : 1 + difficultyLevel * SPEED_INCREASE_PER_LEVEL),
             );
             const survivingBalls: GameBall[] = [];
             const spawnedBalls: GameBall[] = [];
@@ -1225,13 +1536,48 @@ function ArkanoidCanvas({
 
             for (const ball of state.balls) {
                 const currentBallRadius = getBallRadius(ball);
+                if (state.waitingForLaunch) {
+                    if (ball.isPlayerBall) {
+                        ball.x = state.paddleX;
+                        ball.y = paddleY - currentBallRadius;
+                    }
+                    survivingBalls.push(ball);
+                    continue;
+                }
                 const currentSpeed = Math.hypot(ball.vx, ball.vy) || 1;
-                ball.vx = (ball.vx / currentSpeed) * speed;
-                ball.vy = (ball.vy / currentSpeed) * speed;
+                const targetSpeed =
+                    speed *
+                    (level === 3 &&
+                    (ball.speedBoostUntil ?? 0) > elapsedGameTime
+                        ? TOP_SPEED_MULTIPLIER
+                        : 1);
+                ball.vx = (ball.vx / currentSpeed) * targetSpeed;
+                ball.vy = (ball.vy / currentSpeed) * targetSpeed;
                 const previousX = ball.x;
                 const previousY = ball.y;
                 ball.x += ball.vx * elapsed;
                 ball.y += ball.vy * elapsed;
+
+                if (
+                    level3PocketPhase &&
+                    level3PocketPositions.some(
+                        (pocket) =>
+                            distanceToSegment(
+                                pocket,
+                                { x: previousX, y: previousY },
+                                { x: ball.x, y: ball.y },
+                            ) <=
+                            currentBallRadius + ballRadius * 0.55,
+                    )
+                ) {
+                    level3PottedHeads += 1;
+                    if (level3PottedHeads >= LEVEL_3_TOTAL_HEAD_COUNT) {
+                        onScoreChangeRef.current(state.score);
+                        onLevelCompleteRef.current();
+                        return;
+                    }
+                    continue;
+                }
 
                 if (
                     levelHole.active &&
@@ -1401,8 +1747,13 @@ function ArkanoidCanvas({
                     Math.hypot(ball.x - powerUp.x, ball.y - powerUp.y) <=
                         currentBallRadius + powerUpRadius
                 ) {
-                    ball.sizeEffect = powerUp.kind;
-                    ball.sizeEffectUntil = elapsedGameTime + 10;
+                    if (powerUp.kind === 'speed') {
+                        ball.speedBoostUntil =
+                            elapsedGameTime + TOP_SPEED_DURATION_SECONDS;
+                    } else {
+                        ball.sizeEffect = powerUp.kind;
+                        ball.sizeEffectUntil = elapsedGameTime + 10;
+                    }
                     powerUp.active = false;
                 }
 
@@ -1421,8 +1772,8 @@ function ArkanoidCanvas({
                     const impact = (ball.x - state.paddleX) / (paddleWidth / 2);
                     const clampedImpact = Math.max(-1, Math.min(1, impact));
                     const paddleAngle = clampedImpact * (Math.PI * 0.34);
-                    ball.vx = Math.sin(paddleAngle) * speed;
-                    ball.vy = -Math.cos(paddleAngle) * speed;
+                    ball.vx = Math.sin(paddleAngle) * targetSpeed;
+                    ball.vy = -Math.cos(paddleAngle) * targetSpeed;
                     ball.rotationDirection *= -1;
                     state.score += 10;
                     paddleWidth = getPaddleWidth(gameWidth, state.score);
@@ -1455,13 +1806,65 @@ function ArkanoidCanvas({
 
             if (playerBallFell) {
                 if (scoreChanged) onScoreChangeRef.current(state.score);
-                onGameOverRef.current(state.score);
+                if (level === 2 || level === 3) {
+                    onHeadFellRef.current(state.score, (rescueScore) => {
+                        const radius = getBallRadius(state.balls[0]);
+                        state.score = rescueScore;
+                        paddleWidth = getPaddleWidth(gameWidth, rescueScore);
+                        state.paddleX = Math.max(
+                            paddleWidth / 2,
+                            Math.min(
+                                gameWidth - paddleWidth / 2,
+                                state.paddleX,
+                            ),
+                        );
+                        state.balls = [
+                            {
+                                x: state.paddleX,
+                                y: paddleY - radius,
+                                vx: 0,
+                                vy: 0,
+                                rotation: 0,
+                                rotationDirection: 1,
+                                isPlayerBall: true,
+                                image: null,
+                                sizeEffect: null,
+                                sizeEffectUntil: 0,
+                                lastCollisionAt: 0,
+                                protectedHead: true,
+                            },
+                        ];
+                        state.waitingForLaunch = true;
+                        previousTime = null;
+                        draw();
+                        animationFrame = window.requestAnimationFrame(frame);
+                    });
+                } else {
+                    onGameOverRef.current(state.score);
+                }
                 return;
             }
 
             state.balls = [...survivingBalls, ...spawnedBalls];
             resolveBallCollisions(speed);
-            if (level !== 3 && !bomb.active) {
+            if (
+                level === 3 &&
+                level3StartedAt !== null &&
+                !level3PocketPhase &&
+                !powerUp.active
+            ) {
+                if (
+                    level3ZoomSpawnCount < LEVEL_3_ZOOM_SPAWN_LIMIT &&
+                    elapsedGameTime >= nextLevel3ZoomSpawnAt
+                ) {
+                    placePowerUp('zoom');
+                    level3ZoomSpawnCount += 1;
+                    nextLevel3ZoomSpawnAt =
+                        elapsedGameTime + LEVEL_3_ZOOM_SPAWN_INTERVAL_SECONDS;
+                } else if (elapsedGameTime >= nextPowerUpMove) {
+                    placePowerUp();
+                }
+            } else if (level !== 3 && !bomb.active) {
                 const shouldSpawn = bomb.hasSpawned
                     ? state.balls.length <= 2
                     : state.score >= 50;
@@ -1478,6 +1881,7 @@ function ArkanoidCanvas({
             animationFrame = window.requestAnimationFrame(frame);
         }
 
+        gameCanvas.addEventListener('pointerdown', launchAttachedBall);
         gameCanvas.addEventListener('pointermove', movePaddle);
         window.addEventListener('keydown', keyDown);
         window.addEventListener('keyup', keyUp);
@@ -1488,6 +1892,7 @@ function ArkanoidCanvas({
         animationFrame = window.requestAnimationFrame(frame);
 
         return () => {
+            gameCanvas.removeEventListener('pointerdown', launchAttachedBall);
             gameCanvas.removeEventListener('pointermove', movePaddle);
             window.removeEventListener('keydown', keyDown);
             window.removeEventListener('keyup', keyUp);
@@ -1991,6 +2396,161 @@ function RewardOptionsAdminCard({ options }: { options: RewardOption[] }) {
     );
 }
 
+function RescueQuestionsAdminCard({
+    questions,
+}: {
+    questions: RescueQuestion[];
+}) {
+    const [question, setQuestion] = useState('');
+    const [answer, setAnswer] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [updatingId, setUpdatingId] = useState<number | null>(null);
+    const [message, setMessage] = useState('');
+
+    function addQuestion() {
+        if (saving || !question.trim() || !answer.trim()) return;
+        setSaving(true);
+        setMessage('');
+        router.post(
+            '/admin/head-breaker/pertanyaan-penyelamat',
+            { question, answer },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setQuestion('');
+                    setAnswer('');
+                    setMessage('Pertanyaan berhasil ditambahkan.');
+                },
+                onError: (errors) =>
+                    setMessage(
+                        errors.question ??
+                            errors.answer ??
+                            'Pertanyaan gagal disimpan.',
+                    ),
+                onNetworkError: () => {
+                    setMessage('Koneksi terputus. Pertanyaan belum disimpan.');
+                    return false;
+                },
+                onHttpException: () => {
+                    setMessage('Server belum merespons. Coba simpan lagi.');
+                    return false;
+                },
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    function toggleQuestion(item: RescueQuestion) {
+        setUpdatingId(item.id);
+        setMessage('');
+        router.patch(
+            `/admin/head-breaker/pertanyaan-penyelamat/${item.id}`,
+            { is_active: !item.isActive },
+            {
+                preserveScroll: true,
+                onSuccess: () => setMessage('Status pertanyaan diperbarui.'),
+                onError: () =>
+                    setMessage('Status pertanyaan gagal diperbarui.'),
+                onNetworkError: () => {
+                    setMessage('Koneksi terputus. Status belum diperbarui.');
+                    return false;
+                },
+                onHttpException: () => {
+                    setMessage('Server belum merespons. Coba lagi.');
+                    return false;
+                },
+                onFinish: () => setUpdatingId(null),
+            },
+        );
+    }
+
+    return (
+        <section className="head-breaker-card head-breaker-rescue-settings">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">KHUSUS ADMIN</span>
+                    <h2>Pertanyaan penyelamat</h2>
+                </div>
+                <Gamepad2 size={19} />
+            </div>
+            <p>
+                Peserta Level 2 dapat menjawab satu pertanyaan acak dalam 10
+                detik saat kepala jatuh, maksimal 2 kali per permainan. Admin
+                dapat menguji alur ini dengan memilih Level 2 langsung.
+            </p>
+            <label
+                className="head-breaker-name-label"
+                htmlFor="rescue-question"
+            >
+                Pertanyaan
+            </label>
+            <input
+                id="rescue-question"
+                className="head-breaker-name-input"
+                value={question}
+                maxLength={255}
+                placeholder="Tulis pertanyaan"
+                onChange={(event) => setQuestion(event.target.value)}
+                disabled={saving}
+            />
+            <label className="head-breaker-name-label" htmlFor="rescue-answer">
+                Jawaban benar
+            </label>
+            <input
+                id="rescue-answer"
+                className="head-breaker-name-input"
+                value={answer}
+                maxLength={200}
+                placeholder="Tulis jawaban"
+                onChange={(event) => setAnswer(event.target.value)}
+                disabled={saving}
+            />
+            <button
+                className="head-breaker-primary head-breaker-rescue-save"
+                type="button"
+                disabled={saving || !question.trim() || !answer.trim()}
+                onClick={addQuestion}
+            >
+                {saving ? 'Menyimpan…' : 'Tambah pertanyaan'}
+            </button>
+            {questions.length === 0 ? (
+                <p className="head-breaker-empty">
+                    Belum ada pertanyaan penyelamat.
+                </p>
+            ) : (
+                <ul className="head-breaker-rescue-question-list">
+                    {questions.map((item) => (
+                        <li key={item.id}>
+                            <span>
+                                <strong>{item.question}</strong>
+                                <small>
+                                    {item.isActive ? 'Aktif' : 'Nonaktif'}
+                                </small>
+                            </span>
+                            <button
+                                type="button"
+                                disabled={updatingId !== null}
+                                onClick={() => toggleQuestion(item)}
+                            >
+                                {updatingId === item.id
+                                    ? 'Menyimpan…'
+                                    : item.isActive
+                                      ? 'Nonaktifkan'
+                                      : 'Aktifkan'}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {message && (
+                <p className="head-breaker-message" role="status">
+                    {message}
+                </p>
+            )}
+        </section>
+    );
+}
+
 export default function HeadBreaker({
     bestScore,
     canManageCharacter,
@@ -2001,9 +2561,11 @@ export default function HeadBreaker({
     rewardOptions,
     rewardClaim,
     rewardClaims,
+    rescueQuestions,
 }: Props) {
     const { auth } = usePage().props;
     const [playing, setPlaying] = useState(false);
+    const [gamePaused, setGamePaused] = useState(false);
     const [selectedLevel, setSelectedLevel] = useState(1);
     const [supportCharacterIds, setSupportCharacterIds] = useState<number[]>(
         [],
@@ -2015,6 +2577,7 @@ export default function HeadBreaker({
     const [level, setLevel] = useState(1);
     const [levelTime, setLevelTime] = useState<number | null>(null);
     const [levelTransitionPending, setLevelTransitionPending] = useState(false);
+    const [level3RetryPending, setLevel3RetryPending] = useState(false);
     const [levelComplete, setLevelComplete] = useState(false);
     const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
     const [rewardRevealSlot, setRewardRevealSlot] = useState<number | null>(
@@ -2039,6 +2602,22 @@ export default function HeadBreaker({
     const [savingScore, setSavingScore] = useState(false);
     const [scoreMessage, setScoreMessage] = useState('');
     const [scoreSaved, setScoreSaved] = useState(false);
+    const [rescueChallenge, setRescueChallenge] =
+        useState<RescueChallenge | null>(null);
+    const [rescueStage, setRescueStage] = useState<
+        'confirm' | 'question' | null
+    >(null);
+    const [rescueLoading, setRescueLoading] = useState(false);
+    const [rescueAnswer, setRescueAnswer] = useState('');
+    const [rescueSeconds, setRescueSeconds] = useState(10);
+    const [rescueChancesUsed, setRescueChancesUsed] = useState(0);
+    const [rescueError, setRescueError] = useState('');
+    const [answeringRescue, setAnsweringRescue] = useState(false);
+    const rescueScoreRef = useRef(0);
+    const rescueChancesUsedRef = useRef(0);
+    const level3AttemptsUsedRef = useRef(0);
+    const resumeGameRef = useRef<((score: number) => void) | null>(null);
+    const rescueExpiredRef = useRef(false);
     const [pendingHead, setPendingHead] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [processingPhoto, setProcessingPhoto] = useState(false);
@@ -2065,6 +2644,14 @@ export default function HeadBreaker({
     const gameAudioRef = useRef<GameAudio | null>(null);
     const soundEnabledRef = useRef(soundEnabled);
     const userName = auth.user?.name ?? 'Peserta';
+
+    useEffect(() => {
+        document.body.dataset.headBreakerPlaying =
+            playing && !gamePaused ? '1' : '0';
+        return () => {
+            delete document.body.dataset.headBreakerPlaying;
+        };
+    }, [gamePaused, playing]);
 
     useEffect(() => setCharacterImageUrl(headImageUrl), [headImageUrl]);
     useEffect(() => setCharacters(initialCharacters), [initialCharacters]);
@@ -2152,7 +2739,19 @@ export default function HeadBreaker({
             );
             return;
         }
-        if (playing) enableGameAudio(audio);
+        if (playing && !gamePaused) enableGameAudio(audio);
+    }
+
+    function toggleGamePause() {
+        if (!playing || rescueStage !== null || levelTransitionPending) return;
+        const shouldPause = !gamePaused;
+        setGamePaused(shouldPause);
+        const audio = gameAudioRef.current;
+        if (shouldPause) {
+            if (audio) stopBackgroundMusic(audio);
+        } else {
+            startGameAudio();
+        }
     }
 
     function handlePaddleBounce() {
@@ -2177,7 +2776,7 @@ export default function HeadBreaker({
         } else if (nextLevel === 2) {
             setLevelTime(null);
         } else if (nextLevel === 3) {
-            setLevelTime(180);
+            setLevelTime(LEVEL_3_DURATION_SECONDS);
         }
     }
 
@@ -2185,25 +2784,39 @@ export default function HeadBreaker({
         if (gameAudioRef.current) {
             stopBackgroundMusic(gameAudioRef.current);
         }
+        if (nextLevel === 3) {
+            level3AttemptsUsedRef.current = Math.min(
+                level3AttemptsUsedRef.current + 1,
+                LEVEL_3_ATTEMPTS_PER_GAME,
+            );
+        }
         setLevel(nextLevel);
-        setLevelTime(nextLevel === 3 ? 180 : null);
+        setLevelTime(nextLevel === 3 ? LEVEL_3_DURATION_SECONDS : null);
         setLevelTransitionPending(true);
+        setLevel3RetryPending(false);
+        setGamePaused(false);
         setPlaying(false);
     }
 
     function continueToNextLevel() {
-        if (level === 3 && supportCharacterIds.length !== 3) {
+        if (
+            level === 3 &&
+            supportCharacterIds.length !== LEVEL_3_SUPPORT_HEAD_COUNT
+        ) {
             setLevel3SelectionOpen(true);
             return;
         }
         startGameAudio();
         setLevelTransitionPending(false);
+        setLevel3RetryPending(false);
+        setGamePaused(false);
         setPlaying(true);
     }
 
     function handleLevel3SelectionRequest() {
         setSupportCharacterIds([]);
         setLevel3SelectionOpen(true);
+        setGamePaused(false);
         setPlaying(false);
     }
 
@@ -2212,22 +2825,23 @@ export default function HeadBreaker({
             if (current.includes(characterId)) {
                 return current.filter((id) => id !== characterId);
             }
-            if (current.length >= 3) return current;
+            if (current.length >= LEVEL_3_SUPPORT_HEAD_COUNT) return current;
             return [...current, characterId];
         });
     }
 
     function confirmLevel3Selection() {
-        if (supportCharacterIds.length !== 3) return;
+        if (supportCharacterIds.length !== LEVEL_3_SUPPORT_HEAD_COUNT) return;
         startGameAudio();
         setLevel3SelectionOpen(false);
         setSelectedLevel(3);
         setLevel(3);
         setLevelTransitionPending(false);
-        setLevelTime(180);
+        setLevelTime(LEVEL_3_DURATION_SECONDS);
         setFinished(false);
         setLevelComplete(false);
         setPlaying(false);
+        setGamePaused(false);
         window.setTimeout(() => {
             window.requestAnimationFrame(() => {
                 window.requestAnimationFrame(() => {
@@ -2289,6 +2903,7 @@ export default function HeadBreaker({
         setLevelComplete(true);
         setLevelTransitionPending(false);
         setLevelTime(0);
+        setGamePaused(false);
         setPlaying(false);
         setFinished(true);
         setRewardRevealSlot(null);
@@ -2577,6 +3192,8 @@ export default function HeadBreaker({
             }
             setLevelComplete(false);
             setLevelTransitionPending(false);
+            setLevel3RetryPending(false);
+            setGamePaused(false);
             setLevel(1);
             setLevelTime(null);
             setScore(finalScore);
@@ -2586,6 +3203,255 @@ export default function HeadBreaker({
         },
         [saveScore],
     );
+
+    async function handleHeadFell(
+        finalScore: number,
+        resume: (score: number) => void,
+    ) {
+        setGamePaused(false);
+        if (level === 3) {
+            if (level3AttemptsUsedRef.current < LEVEL_3_ATTEMPTS_PER_GAME) {
+                if (gameAudioRef.current) {
+                    stopBackgroundMusic(gameAudioRef.current);
+                }
+                setLevel(2);
+                setLevelTime(null);
+                setLevelTransitionPending(true);
+                setLevel3RetryPending(true);
+                setLevelComplete(false);
+                setScore(LEVEL_3_RETRY_SCORE);
+                setScoreMessage('');
+                setScoreSaved(false);
+                setFinished(false);
+                setPlaying(false);
+                return;
+            }
+            gameOver(finalScore);
+            return;
+        }
+        if (level !== 2) {
+            gameOver(finalScore);
+            return;
+        }
+        if (rescueChancesUsedRef.current >= RESCUE_CHANCES_PER_GAME) {
+            setRescueError(
+                'Kesempatan menjawab di Level 2 sudah habis. Game berakhir.',
+            );
+            gameOver(finalScore);
+            return;
+        }
+
+        rescueScoreRef.current = finalScore;
+        resumeGameRef.current = resume;
+        rescueExpiredRef.current = false;
+        setRescueError('');
+        setRescueAnswer('');
+        setRescueChallenge(null);
+        setRescueStage('confirm');
+        if (gameAudioRef.current) {
+            stopBackgroundMusic(gameAudioRef.current);
+        }
+    }
+
+    async function continueRescue() {
+        if (rescueStage !== 'confirm' || rescueLoading) return;
+        setRescueStage('question');
+        setRescueLoading(true);
+        try {
+            const token = document.querySelector<HTMLMetaElement>(
+                'meta[name="csrf-token"]',
+            )?.content;
+            if (!token) {
+                throw new Error(
+                    'Token keamanan tidak tersedia. Muat ulang halaman.',
+                );
+            }
+
+            const requestStartedAt = performance.now();
+            const response = await fetch(
+                '/head-breaker/pertanyaan-penyelamat',
+                {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': token,
+                    },
+                    body: JSON.stringify({ level: 2 }),
+                },
+            );
+            const payload: unknown = await response.json();
+            if (!response.ok) {
+                const message =
+                    typeof payload === 'object' &&
+                    payload !== null &&
+                    'message' in payload &&
+                    typeof payload.message === 'string'
+                        ? payload.message
+                        : 'Pertanyaan penyelamat gagal dimuat.';
+                throw new Error(message);
+            }
+            if (!isRescueChallenge(payload)) {
+                throw new Error('Data pertanyaan penyelamat tidak valid.');
+            }
+
+            const localDeadline =
+                requestStartedAt +
+                Math.max(0, payload.expiresAt - payload.serverTime);
+            setRescueChallenge({ ...payload, expiresAt: localDeadline });
+            setRescueSeconds(
+                Math.max(
+                    0,
+                    Math.ceil((localDeadline - performance.now()) / 1000),
+                ),
+            );
+        } catch (error) {
+            console.error('Pertanyaan penyelamat gagal dimuat:', error);
+            setRescueError(
+                error instanceof Error
+                    ? `${error.message} Game berakhir.`
+                    : 'Pertanyaan gagal dimuat. Game berakhir.',
+            );
+            setRescueStage(null);
+            resumeGameRef.current = null;
+            gameOver(rescueScoreRef.current);
+        } finally {
+            setRescueLoading(false);
+        }
+    }
+
+    function stopRescue() {
+        if (rescueStage !== 'confirm') return;
+        setRescueStage(null);
+        resumeGameRef.current = null;
+        gameOver(rescueScoreRef.current);
+    }
+
+    async function answerRescueQuestion() {
+        if (!rescueChallenge || answeringRescue || !rescueAnswer.trim()) {
+            return;
+        }
+        setAnsweringRescue(true);
+
+        try {
+            const token = document.querySelector<HTMLMetaElement>(
+                'meta[name="csrf-token"]',
+            )?.content;
+            if (!token) {
+                throw new Error(
+                    'Token keamanan tidak tersedia. Muat ulang halaman.',
+                );
+            }
+
+            const response = await fetch(
+                '/head-breaker/pertanyaan-penyelamat/jawab',
+                {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': token,
+                    },
+                    body: JSON.stringify({
+                        attempt_id: rescueChallenge.id,
+                        answer: rescueAnswer,
+                    }),
+                },
+            );
+            if (!response.ok) {
+                throw new Error('Jawaban belum dapat diperiksa.');
+            }
+            const result: unknown = await response.json();
+            if (
+                typeof result !== 'object' ||
+                result === null ||
+                !('correct' in result) ||
+                typeof result.correct !== 'boolean' ||
+                !('expired' in result) ||
+                typeof result.expired !== 'boolean'
+            ) {
+                throw new Error('Hasil jawaban tidak valid.');
+            }
+
+            if (!result.correct) {
+                setRescueError(
+                    result.expired
+                        ? 'Waktu menjawab habis. Game berakhir.'
+                        : 'Jawaban salah. Game berakhir.',
+                );
+                setRescueStage(null);
+                setRescueChallenge(null);
+                resumeGameRef.current = null;
+                gameOver(rescueScoreRef.current);
+                return;
+            }
+
+            if (
+                !('scorePenalty' in result) ||
+                typeof result.scorePenalty !== 'number' ||
+                resumeGameRef.current === null
+            ) {
+                throw new Error('Kesempatan melanjutkan game tidak tersedia.');
+            }
+
+            const continuedScore = Math.max(
+                0,
+                rescueScoreRef.current - result.scorePenalty,
+            );
+            rescueChancesUsedRef.current += 1;
+            setRescueChancesUsed(rescueChancesUsedRef.current);
+            const resume = resumeGameRef.current;
+            resumeGameRef.current = null;
+            setRescueStage(null);
+            setRescueChallenge(null);
+            setRescueAnswer('');
+            setRescueError('');
+            setScore(continuedScore);
+            setScoreMessage('');
+            setScoreSaved(false);
+            startGameAudio();
+            resume(continuedScore);
+        } catch (error) {
+            console.error('Jawaban pertanyaan penyelamat gagal:', error);
+            setRescueError(
+                error instanceof Error
+                    ? `${error.message} Game berakhir.`
+                    : 'Jawaban gagal diperiksa. Game berakhir.',
+            );
+            setRescueStage(null);
+            setRescueChallenge(null);
+            resumeGameRef.current = null;
+            gameOver(rescueScoreRef.current);
+        } finally {
+            setAnsweringRescue(false);
+        }
+    }
+
+    useEffect(() => {
+        if (!rescueChallenge || answeringRescue) return;
+
+        const updateCountdown = () => {
+            const remaining = Math.max(
+                0,
+                Math.ceil(
+                    (rescueChallenge.expiresAt - performance.now()) / 1000,
+                ),
+            );
+            setRescueSeconds(remaining);
+            if (remaining === 0 && !rescueExpiredRef.current) {
+                rescueExpiredRef.current = true;
+                setRescueError('Waktu menjawab habis. Game berakhir.');
+                setRescueStage(null);
+                setRescueChallenge(null);
+                resumeGameRef.current = null;
+                gameOver(rescueScoreRef.current);
+            }
+        };
+
+        updateCountdown();
+        const timer = window.setInterval(updateCountdown, 100);
+        return () => window.clearInterval(timer);
+    }, [answeringRescue, gameOver, rescueChallenge]);
 
     const [leaderboardState, setLeaderboardState] = useState(leaderboard);
     useEffect(() => setLeaderboardState(leaderboard), [leaderboard]);
@@ -2637,18 +3503,27 @@ export default function HeadBreaker({
     function startGame() {
         startGameAudio();
         const startLevel = canManageCharacter ? selectedLevel : 1;
-        if (startLevel === 3 && supportCharacterIds.length !== 3) {
-            setLevel3SelectionOpen(true);
-            return;
-        }
         setLevelComplete(false);
         setLevel(startLevel);
         setLevelTransitionPending(false);
-        setLevelTime(startLevel === 3 ? 180 : null);
+        setLevel3RetryPending(false);
+        setGamePaused(false);
+        setLevelTime(startLevel === 3 ? LEVEL_3_DURATION_SECONDS : null);
         setScore(0);
         setScoreMessage('');
         setScoreSaved(false);
+        rescueChancesUsedRef.current = 0;
+        setRescueChancesUsed(0);
+        level3AttemptsUsedRef.current = startLevel === 3 ? 1 : 0;
+        setRescueError('');
         setFinished(false);
+        if (
+            startLevel === 3 &&
+            supportCharacterIds.length !== LEVEL_3_SUPPORT_HEAD_COUNT
+        ) {
+            setLevel3SelectionOpen(true);
+            return;
+        }
         setPlaying(true);
     }
 
@@ -2863,6 +3738,7 @@ export default function HeadBreaker({
                             <div className="head-breaker-arena">
                                 <ArkanoidCanvas
                                     playing={playing}
+                                    paused={gamePaused}
                                     startLevel={
                                         playing || levelTransitionPending
                                             ? level
@@ -2876,6 +3752,9 @@ export default function HeadBreaker({
                                     characters={characters}
                                     selectedCharacterId={selectedCharacterId}
                                     onGameOver={gameOver}
+                                    onHeadFell={(finalScore, resume) =>
+                                        void handleHeadFell(finalScore, resume)
+                                    }
                                     onScoreChange={setScore}
                                     onPaddleBounce={handlePaddleBounce}
                                     onWallBounce={handleWallBounce}
@@ -2889,6 +3768,54 @@ export default function HeadBreaker({
                                         handleLevel3SelectionRequest
                                     }
                                 />
+                                {playing &&
+                                    rescueStage === null &&
+                                    !levelTransitionPending &&
+                                    !levelComplete &&
+                                    !finished && (
+                                        <button
+                                            className="head-breaker-pause-toggle"
+                                            type="button"
+                                            onClick={toggleGamePause}
+                                            aria-label={
+                                                gamePaused
+                                                    ? 'Lanjutkan permainan'
+                                                    : 'Jeda permainan'
+                                            }
+                                            aria-pressed={gamePaused}
+                                            title={
+                                                gamePaused
+                                                    ? 'Lanjutkan permainan'
+                                                    : 'Jeda permainan'
+                                            }
+                                        >
+                                            {gamePaused ? (
+                                                <Play
+                                                    size={20}
+                                                    fill="currentColor"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <span
+                                                    className="head-breaker-pause-whale"
+                                                    aria-hidden="true"
+                                                >
+                                                    🐋
+                                                </span>
+                                            )}
+                                        </button>
+                                    )}
+                                {playing && gamePaused && (
+                                    <div className="head-breaker-pause-overlay">
+                                        <div className="head-breaker-pause-message">
+                                            <img
+                                                src="/images/head-breaker-angry-sticker.png"
+                                                alt=""
+                                            />
+                                            <span>Kok di-PAUS sih, cuy!!!</span>
+                                        </div>
+                                    </div>
+                                )}
                                 {!playing && (
                                     <div className="head-breaker-overlay">
                                         <div className="head-breaker-overlay-card">
@@ -2897,7 +3824,9 @@ export default function HeadBreaker({
                                             </span>
                                             <h2>
                                                 {levelTransitionPending
-                                                    ? `Level ${level} siap!`
+                                                    ? level3RetryPending
+                                                        ? 'Kesempatan terakhir!'
+                                                        : `Level ${level} siap!`
                                                     : levelComplete
                                                       ? 'Level 3 selesai!'
                                                       : finished
@@ -2906,9 +3835,11 @@ export default function HeadBreaker({
                                             </h2>
                                             <p>
                                                 {levelTransitionPending
-                                                    ? `Kepala berhasil masuk ke lubang. Baca petunjuk Level ${level}, lalu mulai saat siap.`
+                                                    ? level3RetryPending
+                                                        ? `Pemain gagal di Level 3. Ulangi dari Level 2 dengan skor ${LEVEL_3_RETRY_SCORE}; ini percobaan Level 3 terakhir.`
+                                                        : `Kepala berhasil masuk ke lubang. Baca petunjuk Level ${level}, lalu mulai saat siap.`
                                                     : levelComplete
-                                                      ? `Semua 3 kepala bertahan 3 menit. Skor kamu ${score}!`
+                                                      ? `Semua 3 kepala berhasil masuk lubang. Skor kamu ${score}!`
                                                       : finished
                                                         ? `Skor kamu ${score}. Coba bertahan lebih lama!`
                                                         : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
@@ -2958,14 +3889,39 @@ export default function HeadBreaker({
                                                                 kepala asli ke
                                                                 lubang.
                                                             </li>
+                                                            <li>
+                                                                Jika kepala
+                                                                jatuh, jawab
+                                                                pertanyaan
+                                                                penyelamat dalam
+                                                                10 detik untuk
+                                                                lanjut dengan
+                                                                penalti 50 poin.
+                                                                Maksimal 2
+                                                                kesempatan per
+                                                                permainan.
+                                                            </li>
                                                         </ul>
                                                     ) : (
                                                         <ul>
                                                             <li>
-                                                                Pilih 3 temanmu
+                                                                Pilih 2 temanmu
                                                                 dan pertahankan
-                                                                semua kepala
+                                                                ketiga kepala
                                                                 selama 3 menit.
+                                                                Setelah itu,
+                                                                masukkan semua
+                                                                kepala ke lubang
+                                                                di sudut atau
+                                                                tengah arena.
+                                                            </li>
+                                                            <li>
+                                                                Ambil item ⚡
+                                                                untuk membuat
+                                                                kepala yang
+                                                                menyentuhnya
+                                                                bergerak 2×
+                                                                selama 5 detik.
                                                             </li>
                                                         </ul>
                                                     )}
@@ -2990,9 +3946,134 @@ export default function HeadBreaker({
                                                 {finished
                                                     ? 'Main lagi'
                                                     : levelTransitionPending
-                                                      ? `Mulai Level ${level}`
+                                                      ? level3RetryPending
+                                                          ? 'Ulangi dari Level 2'
+                                                          : `Mulai Level ${level}`
                                                       : 'Mulai main'}
                                             </button>
+                                        </div>
+                                    </div>
+                                )}
+                                {rescueStage !== null && (
+                                    <div className="head-breaker-overlay">
+                                        <div className="head-breaker-overlay-card head-breaker-rescue-overlay-card">
+                                            {rescueStage === 'confirm' ? (
+                                                <>
+                                                    <span className="head-breaker-overlay-icon">
+                                                        😵
+                                                    </span>
+                                                    <h2>Kepalanya jatuh!</h2>
+                                                    <p>
+                                                        Mau lanjut? Jawab
+                                                        pertanyaan dengan benar
+                                                        dalam 10 detik. Skor
+                                                        dikurangi 50 poin.
+                                                    </p>
+                                                    <p className="head-breaker-rescue-remaining">
+                                                        Kesempatan tersisa:{' '}
+                                                        <strong>
+                                                            {Math.max(
+                                                                0,
+                                                                RESCUE_CHANCES_PER_GAME -
+                                                                    rescueChancesUsed,
+                                                            )}
+                                                        </strong>
+                                                    </p>
+                                                    <div className="head-breaker-rescue-actions">
+                                                        <button
+                                                            className="head-breaker-primary"
+                                                            type="button"
+                                                            onClick={() =>
+                                                                void continueRescue()
+                                                            }
+                                                        >
+                                                            Lanjut
+                                                        </button>
+                                                        <button
+                                                            className="head-breaker-secondary"
+                                                            type="button"
+                                                            onClick={stopRescue}
+                                                        >
+                                                            Berhenti
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            ) : rescueLoading ? (
+                                                <>
+                                                    <span className="head-breaker-overlay-icon">
+                                                        ❓
+                                                    </span>
+                                                    <p
+                                                        className="head-breaker-rescue-countdown"
+                                                        role="status"
+                                                    >
+                                                        Menyiapkan pertanyaan…
+                                                    </p>
+                                                </>
+                                            ) : rescueChallenge ? (
+                                                <>
+                                                    <span className="head-breaker-overlay-icon">
+                                                        ❓
+                                                    </span>
+                                                    <p className="head-breaker-rescue-question">
+                                                        {
+                                                            rescueChallenge.question
+                                                        }
+                                                    </p>
+                                                    <p
+                                                        className="head-breaker-rescue-countdown"
+                                                        aria-live="polite"
+                                                    >
+                                                        Sisa waktu:{' '}
+                                                        <strong>
+                                                            {rescueSeconds}
+                                                        </strong>{' '}
+                                                        detik
+                                                    </p>
+                                                    <form
+                                                        className="head-breaker-rescue-form"
+                                                        onSubmit={(event) => {
+                                                            event.preventDefault();
+                                                            void answerRescueQuestion();
+                                                        }}
+                                                    >
+                                                        <label
+                                                            className="head-breaker-name-label"
+                                                            htmlFor="rescue-player-answer"
+                                                        >
+                                                            Jawaban
+                                                        </label>
+                                                        <input
+                                                            id="rescue-player-answer"
+                                                            className="head-breaker-name-input"
+                                                            autoFocus
+                                                            autoComplete="off"
+                                                            value={rescueAnswer}
+                                                            onChange={(event) =>
+                                                                setRescueAnswer(
+                                                                    event.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            disabled={
+                                                                answeringRescue
+                                                            }
+                                                        />
+                                                        <button
+                                                            className="head-breaker-primary head-breaker-rescue-save"
+                                                            type="submit"
+                                                            disabled={
+                                                                answeringRescue ||
+                                                                !rescueAnswer.trim()
+                                                            }
+                                                        >
+                                                            {answeringRescue
+                                                                ? 'Memeriksa…'
+                                                                : 'Jawab dan lanjut'}
+                                                        </button>
+                                                    </form>
+                                                </>
+                                            ) : null}
                                         </div>
                                     </div>
                                 )}
@@ -3004,6 +4085,14 @@ export default function HeadBreaker({
                                     role="status"
                                 >
                                     {soundMessage}
+                                </p>
+                            )}
+                            {rescueError && finished && (
+                                <p
+                                    className="head-breaker-message"
+                                    role="alert"
+                                >
+                                    {rescueError}
                                 </p>
                             )}
                             {scoreMessage && (
@@ -3065,6 +4154,11 @@ export default function HeadBreaker({
                             {canManageCharacter && (
                                 <RewardOptionsAdminCard
                                     options={rewardOptions}
+                                />
+                            )}
+                            {canManageCharacter && (
+                                <RescueQuestionsAdminCard
+                                    questions={rescueQuestions}
                                 />
                             )}
                             <LeaderboardCard
@@ -3217,10 +4311,11 @@ export default function HeadBreaker({
                 }}
             >
                 <DialogContent className="head-breaker-mobile-dialog">
-                    <DialogTitle>Pilih 3 kepala pendamping</DialogTitle>
+                    <DialogTitle>Pilih 2 kepala pendamping</DialogTitle>
                     <DialogDescription>
-                        Pilih tepat 3 karakter selain kepala asli. Keempat
-                        kepala harus bertahan selama 3 menit.
+                        Pilih tepat 2 karakter selain kepala asli. Ketiga kepala
+                        harus bertahan selama 3 menit, lalu masukkan semuanya ke
+                        lubang billiard di sudut dan tengah arena.
                     </DialogDescription>
                     <div className="head-breaker-support-list">
                         {characters
@@ -3258,12 +4353,16 @@ export default function HeadBreaker({
                             })}
                     </div>
                     <p className="head-breaker-support-status">
-                        {supportCharacterIds.length}/3 kepala dipilih
+                        {supportCharacterIds.length}/
+                        {LEVEL_3_SUPPORT_HEAD_COUNT} kepala dipilih
                     </p>
                     <button
                         type="button"
                         className="head-breaker-primary"
-                        disabled={supportCharacterIds.length !== 3}
+                        disabled={
+                            supportCharacterIds.length !==
+                            LEVEL_3_SUPPORT_HEAD_COUNT
+                        }
                         onClick={confirmLevel3Selection}
                     >
                         Mulai Level 3
@@ -3337,6 +4436,9 @@ export default function HeadBreaker({
                     )}
                     {canManageCharacter && (
                         <RewardOptionsAdminCard options={rewardOptions} />
+                    )}
+                    {canManageCharacter && (
+                        <RescueQuestionsAdminCard questions={rescueQuestions} />
                     )}
                 </DialogContent>
             </Dialog>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityReportController;
 use App\Http\Controllers\Admin\ParticipantManagementController;
 use App\Http\Controllers\ChecklistAccessController;
 use App\Http\Controllers\DashboardController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\TripMusicTrackController;
 use App\Http\Controllers\TripNameController;
 use App\Http\Controllers\TripQuizController;
 use App\Http\Controllers\TripQuizQuestionController;
+use App\Http\Controllers\UsageHeartbeatController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -69,9 +71,15 @@ Route::middleware('auth')->get('menunggu-persetujuan', function (Request $reques
 })->name('approval.pending');
 
 Route::middleware(['auth', 'trip.approved'])->group(function () {
+    Route::post('aktivitas/heartbeat', UsageHeartbeatController::class)
+        ->middleware('role:peserta')->name('usage.heartbeat');
     Route::get('head-breaker', [HeadBreakerController::class, 'index'])->name('head-breaker.index');
     Route::post('head-breaker/selesai', [HeadBreakerController::class, 'completeGame'])
         ->middleware('throttle:5,1')->name('head-breaker.complete');
+    Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'rescueQuestion'])
+        ->middleware('throttle:10,1')->name('head-breaker.rescue-question');
+    Route::post('head-breaker/pertanyaan-penyelamat/jawab', [HeadBreakerController::class, 'answerRescueQuestion'])
+        ->middleware('throttle:10,1')->name('head-breaker.rescue-answer');
     Route::post('head-breaker/skor', [HeadBreakerController::class, 'saveScore'])
         ->middleware('throttle:10,1')->name('head-breaker.score');
     Route::post('head-breaker/hadiah', [HeadBreakerController::class, 'claimReward'])
@@ -98,6 +106,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::redirect('/', '/dashboard')->name('home');
+        Route::get('laporan-aktivitas', [ActivityReportController::class, 'index'])->name('activity-report.index');
+        Route::get('laporan-aktivitas/data', [ActivityReportController::class, 'data'])->name('activity-report.data');
         Route::get('peserta', [ParticipantManagementController::class, 'index'])->name('participants.index');
         Route::post('peserta/{user}/reset-password', [ParticipantManagementController::class, 'sendPasswordReset'])
             ->middleware('throttle:10,1')->name('participants.password-reset');
@@ -105,6 +115,10 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::post('head-breaker/hadiah/{slot}', [HeadBreakerController::class, 'updateRewardOption'])
             ->whereNumber('slot')->name('head-breaker.reward-options.update');
+        Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'storeRescueQuestion'])
+            ->name('head-breaker.rescue-questions.store');
+        Route::patch('head-breaker/pertanyaan-penyelamat/{question}', [HeadBreakerController::class, 'updateRescueQuestion'])
+            ->whereNumber('question')->name('head-breaker.rescue-questions.update');
         Route::patch('head-breaker/hadiah/{claim}/berikan', [HeadBreakerController::class, 'fulfillReward'])
             ->whereNumber('claim')->name('head-breaker.reward.fulfill');
         Route::patch('trip-dates', TripDatesController::class)->name('trip-dates.update');

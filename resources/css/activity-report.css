@@ -1,0 +1,227 @@
+.activity-report-content {
+    max-width: 1220px;
+    padding-top: 5px;
+}
+
+.activity-report-intro {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 21px 0 19px;
+}
+
+.activity-report-icon,
+.activity-report-card-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    color: #477354;
+    background: #e8f0e5;
+    border: 1px solid #dce8d9;
+}
+
+.activity-report-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
+}
+
+.activity-report-intro h1 {
+    margin: 0;
+    color: #263d32;
+    font-size: clamp(26px, 3vw, 34px);
+    font-weight: 900;
+    letter-spacing: -0.05em;
+}
+
+.activity-report-intro > div > p:last-child {
+    max-width: 580px;
+    margin: 6px 0 0;
+    color: #788477;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.activity-report-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.activity-report-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 132px;
+    padding: 20px;
+    background: #fffefa;
+    border: 1px solid #e5e9df;
+    border-radius: 17px;
+    box-shadow: 0 8px 25px rgba(39, 67, 48, 0.05);
+}
+
+.activity-report-card-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+}
+
+.activity-report-card-icon.is-game {
+    color: #8b6b33;
+    background: #faf0d8;
+    border-color: #f0e3c3;
+}
+
+.activity-report-card p {
+    margin: 1px 0 4px;
+    color: #647366;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.activity-report-card strong {
+    display: block;
+    color: #263d32;
+    font-size: 34px;
+    font-weight: 900;
+    line-height: 1.1;
+}
+
+.activity-report-card small {
+    display: block;
+    margin-top: 6px;
+    color: #859084;
+    font-size: 11px;
+}
+
+.activity-report-ranking {
+    display: grid;
+    gap: 14px;
+    padding: 22px;
+}
+
+.activity-report-ranking-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.activity-report-ranking-header .trip-overline {
+    margin: 0 0 5px;
+}
+
+.activity-report-ranking-header h2 {
+    margin: 0;
+    color: #263d32;
+    font-size: clamp(17px, 2vw, 21px);
+    font-weight: 850;
+    letter-spacing: -0.03em;
+}
+
+.activity-report-updated {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: #788477;
+    font-size: 11px;
+}
+
+.activity-report-note,
+.activity-report-empty {
+    margin: 0;
+    color: #788477;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.activity-report-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.activity-report-list li {
+    display: flex;
+    min-height: 54px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    background: #f7f8f3;
+    border: 1px solid #e9ece4;
+    border-radius: 12px;
+}
+
+.activity-report-rank {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+    color: #477354;
+    background: #e8f0e5;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 850;
+}
+
+.activity-report-name {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: #314638;
+    font-size: 13px;
+    font-weight: 750;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.activity-report-time {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: #536c59;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.activity-report-error {
+    margin: 0 0 14px;
+    padding: 11px 14px;
+    color: #963f33;
+    background: #fbefeb;
+    border: 1px solid #f0d7cf;
+    border-radius: 11px;
+    font-size: 12px;
+}
+
+@media (max-width: 640px) {
+    .activity-report-metrics {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .activity-report-card {
+        min-height: 112px;
+        padding: 16px;
+    }
+
+    .activity-report-ranking {
+        padding: 17px;
+    }
+
+    .activity-report-ranking-header {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .activity-report-time {
+        font-size: 11px;
+    }
+}

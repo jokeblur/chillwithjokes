@@ -4,6 +4,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CurrentActivityPopup } from '@/components/current-activity-popup';
 import { TripMusicPlayer } from '@/components/trip-music-player';
+import { UsageHeartbeat } from '@/components/usage-heartbeat';
 import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
@@ -44,6 +45,7 @@ void createInertiaApp({
                 name === 'certificate' ||
                 name === 'personal-packing' ||
                 name === 'admin/participants' ||
+                name === 'admin/activity-report' ||
                 name === 'auth/login' ||
                 name === 'auth/register' ||
                 name === 'settings/profile':
@@ -63,6 +65,7 @@ void createInertiaApp({
                 {app}
                 <AppReady />
                 <CurrentActivityPopup />
+                <UsageHeartbeat />
                 <Toaster />
             </TooltipProvider>
         );

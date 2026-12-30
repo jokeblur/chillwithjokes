@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -45,6 +46,177 @@ class HeadBreakerTest extends TestCase
                 ->where('selectedCharacterId', null)
                 ->has('characters', 0)
                 ->has('leaderboard', 0));
+    }
+
+    public function test_admin_can_create_and_disable_rescue_questions_with_hashed_answers(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.rescue-questions.store'), [
+                'question' => 'Apa ibu kota Indonesia?',
+                'answer' => 'Jakarta',
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $question = DB::table('head_breaker_rescue_questions')->firstOrFail();
+        $this->assertSame('Apa ibu kota Indonesia?', $question->question);
+        $this->assertTrue(Hash::check('jakarta', $question->answer_hash));
+        $this->assertNotSame('Jakarta', $question->answer_hash);
+
+        $this->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('rescueQuestions.0.question', 'Apa ibu kota Indonesia?')
+                ->where('rescueQuestions.0.isActive', true));
+
+        $this->patch(route('admin.head-breaker.rescue-questions.update', [
+            'question' => $question->id,
+        ]), ['is_active' => false])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->assertDatabaseHas('head_breaker_rescue_questions', [
+            'id' => $question->id,
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('admin.head-breaker.rescue-questions.store'), [
+                'question' => 'Pertanyaan lain',
+                'answer' => 'jawaban',
+            ])
+            ->assertForbidden();
+        $this->postJson(route('head-breaker.rescue-question'), ['level' => 2])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Belum ada pertanyaan tantangan yang aktif.');
+    }
+
+    public function test_level_two_players_receive_a_random_question_and_can_resume_once(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.rescue-questions.store'), [
+                'question' => 'Apa ibu kota Indonesia?',
+                'answer' => 'Jakarta Selatan',
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->post(route('admin.head-breaker.rescue-questions.store'), [
+            'question' => 'Berapa hasil satu tambah satu?',
+            'answer' => 'Dua',
+        ])->assertRedirect(route('head-breaker.index'));
+
+        $challenge = $this->actingAs($player)
+            ->postJson(route('head-breaker.rescue-question'), ['level' => 2])
+            ->assertOk()
+            ->assertJsonMissingPath('answer')
+            ->assertJsonMissingPath('answer_hash')
+            ->json();
+        $this->assertContains($challenge['question'], [
+            'Apa ibu kota Indonesia?',
+            'Berapa hasil satu tambah satu?',
+        ]);
+        $this->assertSame(10000, $challenge['expiresAt'] - $challenge['serverTime']);
+
+        $attemptId = (int) DB::table('head_breaker_rescue_attempts')
+            ->where('user_id', $player->id)
+            ->value('id');
+        $this->postJson(route('head-breaker.rescue-answer'), [
+            'attempt_id' => $attemptId,
+            'answer' => $challenge['question'] === 'Apa ibu kota Indonesia?'
+                ? '  JAKARTA Selatan '
+                : '  DUA ',
+        ])
+            ->assertOk()
+            ->assertJsonPath('correct', true)
+            ->assertJsonPath('expired', false)
+            ->assertJsonPath('scorePenalty', 50);
+
+        $this->postJson(route('head-breaker.rescue-answer'), [
+            'attempt_id' => $attemptId,
+            'answer' => 'Jakarta Selatan',
+        ])
+            ->assertOk()
+            ->assertJsonPath('correct', false);
+        $this->assertDatabaseHas('head_breaker_rescue_attempts', [
+            'id' => $attemptId,
+            'is_correct' => true,
+        ]);
+    }
+
+    public function test_rescue_questions_require_level_two_and_expire_after_ten_seconds(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.rescue-questions.store'), [
+                'question' => 'Sebutkan warna langit cerah.',
+                'answer' => 'Biru',
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $this->actingAs($player)
+            ->postJson(route('head-breaker.rescue-question'), ['level' => 1])
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('head_breaker_rescue_attempts', 0);
+
+        $challenge = $this->postJson(route('head-breaker.rescue-question'), [
+            'level' => 2,
+        ])->assertOk()->json();
+        $this->travel(11)->seconds();
+        $this->postJson(route('head-breaker.rescue-answer'), [
+            'attempt_id' => $challenge['id'],
+            'answer' => 'Biru',
+        ])
+            ->assertOk()
+            ->assertJsonPath('correct', false)
+            ->assertJsonPath('expired', true);
+    }
+
+    public function test_admin_can_test_a_rescue_question_when_playing_level_two_directly(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.rescue-questions.store'), [
+                'question' => 'Apa warna daun?',
+                'answer' => 'Hijau',
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $challenge = $this->postJson(route('head-breaker.rescue-question'), [
+            'level' => 2,
+        ])->assertOk()->json();
+
+        $this->postJson(route('head-breaker.rescue-answer'), [
+            'attempt_id' => $challenge['id'],
+            'answer' => 'hijau',
+        ])
+            ->assertOk()
+            ->assertJsonPath('correct', true)
+            ->assertJsonPath('scorePenalty', 50);
     }
 
     public function test_scores_only_replace_a_players_previous_best_and_update_leaderboard(): void

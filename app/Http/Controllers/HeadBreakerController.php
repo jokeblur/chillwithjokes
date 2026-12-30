@@ -8,8 +8,10 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -23,6 +25,10 @@ class HeadBreakerController extends Controller
     private const MAX_CHARACTER_ID = 255;
 
     private const MAX_REWARD_WINNERS = 3;
+
+    private const RESCUE_QUESTION_SECONDS = 10;
+
+    private const RESCUE_SCORE_PENALTY = 50;
 
     public function index(Request $request): Response
     {
@@ -51,7 +57,178 @@ class HeadBreakerController extends Controller
                 'fulfilledAt' => $rewardClaim->fulfilled_at,
             ],
             'rewardClaims' => $user->can('manage-trip') ? $this->rewardClaims() : [],
+            'rescueQuestions' => $user->can('manage-trip') ? $this->rescueQuestions() : [],
         ]);
+    }
+
+    public function storeRescueQuestion(Request $request): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $data = $request->validate([
+            'question' => ['required', 'string', 'max:255', 'regex:/[^\s\p{Z}]/u'],
+            'answer' => ['required', 'string', 'max:200', 'regex:/[^\s\p{Z}]/u'],
+        ]);
+
+        DB::table('head_breaker_rescue_questions')->insert([
+            'question' => trim($data['question']),
+            'answer_hash' => Hash::make($this->normalizeRescueAnswer($data['answer'])),
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return to_route('head-breaker.index')->with('status', 'Pertanyaan tantangan berhasil ditambahkan.');
+    }
+
+    public function updateRescueQuestion(Request $request, int $question): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $isActive = $request->validate([
+            'is_active' => ['required', 'boolean'],
+        ])['is_active'];
+
+        $updated = DB::table('head_breaker_rescue_questions')
+            ->where('id', $question)
+            ->update([
+                'is_active' => $isActive,
+                'updated_at' => now(),
+            ]);
+        abort_unless($updated > 0 || DB::table('head_breaker_rescue_questions')->where('id', $question)->exists(), 404);
+
+        return to_route('head-breaker.index')->with('status', 'Status pertanyaan berhasil diperbarui.');
+    }
+
+    public function rescueQuestion(Request $request): JsonResponse
+    {
+        $request->validate([
+            'level' => ['required', 'integer', 'in:2'],
+        ]);
+        $user = $this->user($request);
+        abort_unless(in_array($user->role, ['peserta', 'admin'], true), 403);
+
+        $attempt = DB::transaction(function () use ($user): ?array {
+            DB::table('users')->where('id', $user->id)->lockForUpdate()->first();
+            $now = now();
+            $nowMilliseconds = $now->getTimestamp() * 1000 + (int) $now->format('v');
+            $pending = DB::table('head_breaker_rescue_attempts as attempts')
+                ->join('head_breaker_rescue_questions as questions', 'questions.id', '=', 'attempts.question_id')
+                ->where('attempts.user_id', $user->id)
+                ->whereNull('attempts.answered_at')
+                ->where('attempts.expires_at', '>', $nowMilliseconds)
+                ->orderByDesc('attempts.id')
+                ->first([
+                    'attempts.id',
+                    'attempts.expires_at',
+                    'questions.question',
+                ]);
+
+            if ($pending !== null) {
+                return [
+                    'id' => (int) $pending->id,
+                    'question' => $pending->question,
+                    'expiresAt' => (int) $pending->expires_at,
+                    'serverTime' => $nowMilliseconds,
+                ];
+            }
+
+            DB::table('head_breaker_rescue_attempts')
+                ->where('user_id', $user->id)
+                ->whereNull('answered_at')
+                ->where('expires_at', '<=', $nowMilliseconds)
+                ->update([
+                    'answered_at' => $now,
+                    'is_correct' => false,
+                    'updated_at' => $now,
+                ]);
+
+            $question = DB::table('head_breaker_rescue_questions')
+                ->where('is_active', true)
+                ->inRandomOrder()
+                ->first(['id', 'question']);
+            if ($question === null) {
+                return null;
+            }
+
+            $expiresAt = $nowMilliseconds + self::RESCUE_QUESTION_SECONDS * 1000;
+            $attemptId = DB::table('head_breaker_rescue_attempts')->insertGetId([
+                'user_id' => $user->id,
+                'question_id' => $question->id,
+                'expires_at' => $expiresAt,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return [
+                'id' => $attemptId,
+                'question' => $question->question,
+                'expiresAt' => $expiresAt,
+                'serverTime' => $nowMilliseconds,
+            ];
+        });
+
+        if ($attempt === null) {
+            return response()->json([
+                'message' => 'Belum ada pertanyaan tantangan yang aktif.',
+            ], 422)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json($attempt)->header('Cache-Control', 'no-store');
+    }
+
+    public function answerRescueQuestion(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'attempt_id' => ['required', 'integer'],
+            'answer' => ['required', 'string', 'max:200', 'regex:/[^\s\p{Z}]/u'],
+        ]);
+        $user = $this->user($request);
+        abort_unless(in_array($user->role, ['peserta', 'admin'], true), 403);
+
+        $result = DB::transaction(function () use ($data, $user): array {
+            $attempt = DB::table('head_breaker_rescue_attempts as attempts')
+                ->join('head_breaker_rescue_questions as questions', 'questions.id', '=', 'attempts.question_id')
+                ->where('attempts.id', $data['attempt_id'])
+                ->where('attempts.user_id', $user->id)
+                ->lockForUpdate()
+                ->first([
+                    'attempts.id',
+                    'attempts.expires_at',
+                    'attempts.answered_at',
+                    'questions.answer_hash',
+                ]);
+            if ($attempt === null) {
+                abort(404);
+            }
+
+            if ($attempt->answered_at !== null) {
+                return ['correct' => false, 'expired' => false];
+            }
+
+            $now = now();
+            $nowMilliseconds = $now->getTimestamp() * 1000 + (int) $now->format('v');
+            $expired = $nowMilliseconds >= (int) $attempt->expires_at;
+            $correct = ! $expired && Hash::check(
+                $this->normalizeRescueAnswer($data['answer']),
+                $attempt->answer_hash,
+            );
+
+            DB::table('head_breaker_rescue_attempts')
+                ->where('id', $attempt->id)
+                ->whereNull('answered_at')
+                ->update([
+                    'answered_at' => $now,
+                    'is_correct' => $correct,
+                    'updated_at' => $now,
+                ]);
+
+            return [
+                'correct' => $correct,
+                'expired' => $expired,
+                ...($correct ? ['scorePenalty' => self::RESCUE_SCORE_PENALTY] : []),
+            ];
+        });
+
+        return response()->json($result)->header('Cache-Control', 'no-store');
     }
 
     public function saveScore(Request $request): RedirectResponse
@@ -561,5 +738,26 @@ class HeadBreakerController extends Controller
         abort_unless($user instanceof User, 401);
 
         return $user;
+    }
+
+    /**
+     * @return list<array{id: int, question: string, isActive: bool}>
+     */
+    private function rescueQuestions(): array
+    {
+        return DB::table('head_breaker_rescue_questions')
+            ->orderByDesc('id')
+            ->get(['id', 'question', 'is_active'])
+            ->map(fn (object $question): array => [
+                'id' => (int) $question->id,
+                'question' => $question->question,
+                'isActive' => (bool) $question->is_active,
+            ])
+            ->all();
+    }
+
+    private function normalizeRescueAnswer(string $answer): string
+    {
+        return preg_replace('/[\s\p{Z}]+/u', '', Str::lower(trim($answer))) ?? '';
     }
 }

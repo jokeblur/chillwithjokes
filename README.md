@@ -243,3 +243,30 @@ masuk leaderboard. Admin dapat mengganti nama dan mengunggah foto JPG, PNG, atau
 WEBP maksimal 5 MB untuk setiap kartu di halaman game, melihat daftar klaim pada
 bagian **Klaim hadiah**, lalu menandai hadiah sebagai diberikan setelah
 menyerahkannya kepada pemain.
+
+Admin juga dapat membuat dan menonaktifkan **Pertanyaan penyelamat** dari
+halaman game. Saat kepala pemain jatuh di Level 2, satu pertanyaan aktif dipilih
+secara acak dan pemain memiliki 10 detik untuk menjawab. Jawaban benar
+melanjutkan permainan dengan skor dikurangi 50 poin; jawaban salah atau waktu
+habis mengakhiri permainan. Peserta hanya mendapat fitur ini di Level 2; admin
+dapat menguji pertanyaan dengan memilih Level 2 langsung. Setelah kepala jatuh,
+pop-up konfirmasi menawarkan **Lanjut** atau **Berhenti**. Memilih Lanjut baru
+menampilkan pertanyaan dan memulai batas 10 detik. Fitur ini tidak berlaku di
+Level 1 atau Level 3. Setiap permainan memberi maksimal dua kesempatan
+penyelamatan; jumlahnya kembali menjadi dua saat game baru dimulai.
+
+Di Level 2, sekitar 20% balok dipilih acak sebagai balok batu. Balok ini perlu
+lima benturan untuk dihancurkan dan warnanya berubah lebih terang saat rusak.
+
+Setidaknya satu pertanyaan harus aktif agar peluang penyelamat tersedia.
+Jawaban pertanyaan disimpan dalam bentuk hash dan tidak ditampilkan kepada
+pemain.
+
+## Laporan aktivitas peserta
+
+Admin dapat membuka **Laporan aktivitas** untuk melihat jumlah peserta yang
+online dan sedang bermain Kapalo Batu, serta 10 peserta dengan durasi penggunaan
+terlama. Data online dan game diperbarui setiap 15 detik; peserta dianggap
+online jika mengirim heartbeat dalam 90 detik terakhir. Durasi dihitung saat
+aplikasi terbuka dan tab terlihat, mulai sejak fitur laporan ini diaktifkan.
+Riwayat penggunaan sebelum fitur dipasang tidak tersedia.
