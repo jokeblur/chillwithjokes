@@ -22,6 +22,8 @@ class HeadBreakerController extends Controller
 {
     private const MAX_CHARACTER_ID = 255;
 
+    private const MAX_REWARD_WINNERS = 3;
+
     public function index(Request $request): Response
     {
         $user = $this->user($request);
@@ -74,14 +76,76 @@ class HeadBreakerController extends Controller
         return to_route('head-breaker.index');
     }
 
+    public function completeGame(Request $request): JsonResponse
+    {
+        $user = $this->user($request);
+        abort_unless($user->role === 'peserta', 403);
+
+        $completion = DB::transaction(function () use ($user): array {
+            $lock = DB::table('head_breaker_reward_options')
+                ->where('slot', 1)
+                ->lockForUpdate()
+                ->first();
+            if ($lock === null) {
+                throw new RuntimeException('Opsi hadiah Head Breaker belum tersedia.');
+            }
+
+            $existing = DB::table('head_breaker_game_completions')
+                ->where('user_id', $user->id)
+                ->first(['winner_position']);
+            if ($existing !== null) {
+                $position = $existing->winner_position === null
+                    ? null
+                    : (int) $existing->winner_position;
+
+                return [
+                    'eligible' => $position !== null,
+                    'winnerPosition' => $position,
+                ];
+            }
+
+            $winnerCount = DB::table('head_breaker_game_completions')
+                ->whereNotNull('winner_position')
+                ->count();
+            $position = $winnerCount < self::MAX_REWARD_WINNERS
+                ? $winnerCount + 1
+                : null;
+
+            DB::table('head_breaker_game_completions')->insert([
+                'user_id' => $user->id,
+                'winner_position' => $position,
+                'completed_at' => now(),
+            ]);
+
+            return [
+                'eligible' => $position !== null,
+                'winnerPosition' => $position,
+            ];
+        });
+
+        return response()->json($completion)
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function claimReward(Request $request): RedirectResponse
     {
         $slot = $request->validate([
             'reward_slot' => ['required', 'integer', Rule::exists('head_breaker_reward_options', 'slot')],
         ])['reward_slot'];
         $user = $this->user($request);
+        abort_unless($user->role === 'peserta', 403);
         $now = now();
         DB::transaction(function () use ($slot, $user, $now): void {
+            $completion = DB::table('head_breaker_game_completions')
+                ->where('user_id', $user->id)
+                ->whereNotNull('winner_position')
+                ->exists();
+            if (! $completion) {
+                throw ValidationException::withMessages([
+                    'reward_slot' => 'Hadiah hanya untuk tiga peserta pertama yang menyelesaikan semua level.',
+                ]);
+            }
+
             $option = DB::table('head_breaker_reward_options')
                 ->where('slot', $slot)
                 ->lockForUpdate()
@@ -365,6 +429,7 @@ class HeadBreakerController extends Controller
             ->where('players.best_score', '>', 0)
             ->where('users.is_approved', true)
             ->where('users.is_active', true)
+            ->where('users.role', 'peserta')
             ->whereNull('users.deleted_at')
             ->orderByDesc('players.best_score')
             ->orderBy('users.name')

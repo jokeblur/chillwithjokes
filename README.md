@@ -236,8 +236,10 @@ untuk seluruh permintaan, hingga 10 foto masing-masing 5 MB.
 
 ## Hadiah game Kapalo Batu
 
-Pemain yang menyelesaikan Level 3 dapat memilih satu dari tiga kartu hadiah.
-Pilihan tersimpan satu kali per akun dan tidak dapat diubah. Admin dapat mengganti
-nama dan mengunggah foto JPG, PNG, atau WEBP maksimal 5 MB untuk setiap kartu di
-halaman game. Admin juga melihat daftar klaim pada bagian **Klaim hadiah**, lalu
-menandai hadiah sebagai diberikan setelah menyerahkannya kepada pemain.
+Tiga peserta pertama yang menyelesaikan semua level dapat memilih satu dari tiga
+kartu hadiah. Urutan pemenang dicatat saat level terakhir selesai, sedangkan
+pilihan hadiah tersimpan satu kali per akun dan tidak dapat diubah. Admin tidak
+masuk leaderboard. Admin dapat mengganti nama dan mengunggah foto JPG, PNG, atau
+WEBP maksimal 5 MB untuk setiap kartu di halaman game, melihat daftar klaim pada
+bagian **Klaim hadiah**, lalu menandai hadiah sebagai diberikan setelah
+menyerahkannya kepada pemain.

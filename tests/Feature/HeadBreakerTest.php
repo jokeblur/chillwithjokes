@@ -57,6 +57,10 @@ class HeadBreakerTest extends TestCase
             'role' => 'peserta',
             'is_approved' => true,
         ]);
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
 
         $this->actingAs($player)->post(route('head-breaker.score'), ['score' => 120])
             ->assertRedirect(route('head-breaker.index'));
@@ -65,6 +69,8 @@ class HeadBreakerTest extends TestCase
         $this->post(route('head-breaker.score'), ['score' => 240])
             ->assertRedirect(route('head-breaker.index'));
         $this->actingAs($otherPlayer)->post(route('head-breaker.score'), ['score' => 160])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->actingAs($admin)->post(route('head-breaker.score'), ['score' => 1000])
             ->assertRedirect(route('head-breaker.index'));
 
         $this->assertDatabaseHas('head_breaker_players', [
@@ -76,11 +82,14 @@ class HeadBreakerTest extends TestCase
                 ->where('bestScore', 240)
                 ->where('leaderboard.0.name', $player->name)
                 ->where('leaderboard.0.score', 240)
-                ->where('leaderboard.1.name', $otherPlayer->name));
+                ->where('leaderboard.1.name', $otherPlayer->name)
+                ->has('leaderboard', 2));
         $this->getJson(route('head-breaker.leaderboard'))
             ->assertOk()
             ->assertJsonPath('leaderboard.0.rank', 1)
             ->assertJsonPath('leaderboard.0.score', 240)
+            ->assertJsonCount(2, 'leaderboard')
+            ->assertJsonMissing(['name' => $admin->name])
             ->assertJsonPath('headImageUrl', null);
     }
 
@@ -91,6 +100,10 @@ class HeadBreakerTest extends TestCase
             'is_approved' => true,
         ]);
 
+        $this->actingAs($player)->postJson(route('head-breaker.complete'))
+            ->assertOk()
+            ->assertJsonPath('eligible', true)
+            ->assertJsonPath('winnerPosition', 1);
         $this->actingAs($player)
             ->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
             ->assertRedirect(route('head-breaker.index'));
@@ -114,6 +127,69 @@ class HeadBreakerTest extends TestCase
                 ->has('rewardClaims', 0));
     }
 
+    public function test_only_the_first_three_participants_to_complete_can_claim_rewards(): void
+    {
+        $players = collect(range(1, 4))
+            ->map(fn (int $number): User => User::factory()->create([
+                'name' => "Peserta {$number}",
+                'role' => 'peserta',
+                'is_approved' => true,
+            ]));
+
+        foreach ($players as $index => $player) {
+            $this->actingAs($player)
+                ->postJson(route('head-breaker.complete'))
+                ->assertOk()
+                ->assertJsonPath('eligible', $index < 3)
+                ->assertJsonPath('winnerPosition', $index < 3 ? $index + 1 : null);
+        }
+
+        foreach ($players->take(3) as $index => $player) {
+            $this->actingAs($player)
+                ->post(route('head-breaker.reward.claim'), [
+                    'reward_slot' => $index + 1,
+                ])
+                ->assertRedirect(route('head-breaker.index'));
+        }
+
+        $this->actingAs($players[3])
+            ->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
+            ->assertSessionHasErrors('reward_slot');
+
+        $this->assertDatabaseCount('head_breaker_reward_claims', 3);
+    }
+
+    public function test_a_participant_cannot_claim_a_reward_without_a_winner_place(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($player)
+            ->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
+            ->assertSessionHasErrors('reward_slot');
+
+        $this->assertDatabaseCount('head_breaker_reward_claims', 0);
+    }
+
+    public function test_admins_cannot_reserve_a_reward_place_or_claim_a_reward(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson(route('head-breaker.complete'))
+            ->assertForbidden();
+        $this->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('head_breaker_game_completions', 0);
+        $this->assertDatabaseCount('head_breaker_reward_claims', 0);
+    }
+
     public function test_only_admins_can_view_and_fulfill_reward_claims(): void
     {
         $player = User::factory()->create([
@@ -125,6 +201,9 @@ class HeadBreakerTest extends TestCase
             'is_approved' => true,
         ]);
 
+        $this->actingAs($player)->postJson(route('head-breaker.complete'))
+            ->assertOk()
+            ->assertJsonPath('eligible', true);
         $this->actingAs($player)
             ->post(route('head-breaker.reward.claim'), ['reward_slot' => 2])
             ->assertRedirect(route('head-breaker.index'));
@@ -201,6 +280,9 @@ class HeadBreakerTest extends TestCase
             ->assertOk()
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
+        $this->actingAs($player)->postJson(route('head-breaker.complete'))
+            ->assertOk()
+            ->assertJsonPath('eligible', true);
         $this->post(route('head-breaker.reward.claim'), ['reward_slot' => 1])
             ->assertRedirect(route('head-breaker.index'));
         $this->assertDatabaseHas('head_breaker_reward_claims', [

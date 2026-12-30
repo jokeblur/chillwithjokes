@@ -61,6 +61,10 @@ type RewardClaim = {
     claimedAt: string;
     fulfilledAt: string | null;
 };
+type RewardCompletionResult = {
+    eligible: boolean;
+    winnerPosition: number | null;
+};
 
 type Props = {
     bestScore: number;
@@ -156,6 +160,24 @@ function isLiveGameData(value: unknown): value is {
         'selectedCharacterId' in value &&
         (typeof value.selectedCharacterId === 'number' ||
             value.selectedCharacterId === null)
+    );
+}
+
+function isRewardCompletionResult(
+    value: unknown,
+): value is RewardCompletionResult {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'eligible' in value &&
+        typeof value.eligible === 'boolean' &&
+        'winnerPosition' in value &&
+        (value.winnerPosition === null ||
+            (typeof value.winnerPosition === 'number' &&
+                Number.isInteger(value.winnerPosition) &&
+                value.winnerPosition >= 1 &&
+                value.winnerPosition <= 3)) &&
+        value.eligible === (value.winnerPosition !== null)
     );
 }
 
@@ -365,6 +387,7 @@ function ArkanoidCanvas({
     onBallBounce,
     onExplosion,
     onLevelChange,
+    onLevelTransition,
     onLevelTimeChange,
     onLevelComplete,
     onLevel3SelectionRequest,
@@ -383,6 +406,7 @@ function ArkanoidCanvas({
     onBallBounce: () => void;
     onExplosion: () => void;
     onLevelChange: (level: number) => void;
+    onLevelTransition: (level: number) => void;
     onLevelTimeChange: (seconds: number) => void;
     onLevelComplete: () => void;
     onLevel3SelectionRequest: () => void;
@@ -395,6 +419,7 @@ function ArkanoidCanvas({
     const onBallBounceRef = useRef(onBallBounce);
     const onExplosionRef = useRef(onExplosion);
     const onLevelChangeRef = useRef(onLevelChange);
+    const onLevelTransitionRef = useRef(onLevelTransition);
     const onLevelTimeChangeRef = useRef(onLevelTimeChange);
     const onLevelCompleteRef = useRef(onLevelComplete);
     const onLevel3SelectionRequestRef = useRef(onLevel3SelectionRequest);
@@ -410,6 +435,7 @@ function ArkanoidCanvas({
     onBallBounceRef.current = onBallBounce;
     onExplosionRef.current = onExplosion;
     onLevelChangeRef.current = onLevelChange;
+    onLevelTransitionRef.current = onLevelTransition;
     onLevelTimeChangeRef.current = onLevelTimeChange;
     onLevelCompleteRef.current = onLevelComplete;
     onLevel3SelectionRequestRef.current = onLevel3SelectionRequest;
@@ -480,7 +506,7 @@ function ArkanoidCanvas({
         let paddleWidth = getPaddleWidth(gameWidth, 0);
         let paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
         let paddleY =
-            gameHeight - paddleHeight - Math.max(16, gameHeight * 0.035);
+            gameHeight - paddleHeight - Math.max(28, gameHeight * 0.06);
 
         let ratio = Math.min(window.devicePixelRatio || 1, 2);
         gameCanvas.width = Math.round(gameWidth * ratio);
@@ -793,7 +819,7 @@ function ArkanoidCanvas({
             paddleWidth = getPaddleWidth(gameWidth, state.score);
             paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
             paddleY =
-                gameHeight - paddleHeight - Math.max(16, gameHeight * 0.035);
+                gameHeight - paddleHeight - Math.max(28, gameHeight * 0.06);
             if (bomb.active) {
                 bomb.x = Math.max(
                     bombRadius + 8,
@@ -1214,9 +1240,17 @@ function ArkanoidCanvas({
                         getBallRadius(ball) + levelHole.radius * 0.55
                 ) {
                     if (level === 1) {
-                        enterLevel2();
+                        ball.x = levelHole.x;
+                        ball.y = levelHole.y;
+                        draw();
+                        onLevelTransitionRef.current(2);
+                        return;
                     } else if (level === 2) {
-                        enterLevel3();
+                        ball.x = levelHole.x;
+                        ball.y = levelHole.y;
+                        draw();
+                        onLevelTransitionRef.current(3);
+                        return;
                     }
                 }
 
@@ -1980,11 +2014,20 @@ export default function HeadBreaker({
     const [soundMessage, setSoundMessage] = useState('');
     const [level, setLevel] = useState(1);
     const [levelTime, setLevelTime] = useState<number | null>(null);
+    const [levelTransitionPending, setLevelTransitionPending] = useState(false);
     const [levelComplete, setLevelComplete] = useState(false);
     const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
     const [rewardRevealSlot, setRewardRevealSlot] = useState<number | null>(
         null,
     );
+    const [rewardWinnerPosition, setRewardWinnerPosition] = useState<
+        number | null
+    >(null);
+    const [rewardEligibilityChecked, setRewardEligibilityChecked] =
+        useState(false);
+    const [checkingRewardEligibility, setCheckingRewardEligibility] =
+        useState(false);
+    const [rewardEligibilityError, setRewardEligibilityError] = useState('');
     const [claimingReward, setClaimingReward] = useState(false);
     const [rewardClaimError, setRewardClaimError] = useState('');
     const [fulfillingClaimId, setFulfillingClaimId] = useState<number | null>(
@@ -2138,6 +2181,26 @@ export default function HeadBreaker({
         }
     }
 
+    function handleLevelTransition(nextLevel: number) {
+        if (gameAudioRef.current) {
+            stopBackgroundMusic(gameAudioRef.current);
+        }
+        setLevel(nextLevel);
+        setLevelTime(nextLevel === 3 ? 180 : null);
+        setLevelTransitionPending(true);
+        setPlaying(false);
+    }
+
+    function continueToNextLevel() {
+        if (level === 3 && supportCharacterIds.length !== 3) {
+            setLevel3SelectionOpen(true);
+            return;
+        }
+        startGameAudio();
+        setLevelTransitionPending(false);
+        setPlaying(true);
+    }
+
     function handleLevel3SelectionRequest() {
         setSupportCharacterIds([]);
         setLevel3SelectionOpen(true);
@@ -2160,6 +2223,7 @@ export default function HeadBreaker({
         setLevel3SelectionOpen(false);
         setSelectedLevel(3);
         setLevel(3);
+        setLevelTransitionPending(false);
         setLevelTime(180);
         setFinished(false);
         setLevelComplete(false);
@@ -2173,17 +2237,69 @@ export default function HeadBreaker({
         }, 180);
     }
 
+    async function registerGameCompletion() {
+        setCheckingRewardEligibility(true);
+        setRewardEligibilityError('');
+        try {
+            const token = document.querySelector<HTMLMetaElement>(
+                'meta[name="csrf-token"]',
+            )?.content;
+            if (!token) {
+                throw new Error(
+                    'Token keamanan tidak tersedia. Muat ulang halaman.',
+                );
+            }
+
+            const response = await fetch('/head-breaker/selesai', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': token,
+                },
+            });
+            if (!response.ok) {
+                throw new Error(
+                    'Hasil permainan belum dapat diperiksa. Coba lagi.',
+                );
+            }
+
+            const result: unknown = await response.json();
+            if (!isRewardCompletionResult(result)) {
+                throw new Error('Data pemenang tidak valid.');
+            }
+
+            setRewardWinnerPosition(result.winnerPosition);
+            setRewardEligibilityChecked(true);
+        } catch (error) {
+            console.error('Pemeriksaan pemenang Head Breaker gagal:', error);
+            setRewardEligibilityError(
+                error instanceof Error
+                    ? error.message
+                    : 'Hasil permainan belum dapat diperiksa. Coba lagi.',
+            );
+        } finally {
+            setCheckingRewardEligibility(false);
+        }
+    }
+
     function handleLevelComplete() {
         if (gameAudioRef.current) {
             stopBackgroundMusic(gameAudioRef.current);
         }
         setLevelComplete(true);
+        setLevelTransitionPending(false);
         setLevelTime(0);
         setPlaying(false);
         setFinished(true);
         setRewardRevealSlot(null);
         setRewardClaimError('');
-        setRewardDialogOpen(true);
+        setRewardWinnerPosition(null);
+        setRewardEligibilityChecked(false);
+        setRewardEligibilityError('');
+        setRewardDialogOpen(!canManageCharacter);
+        if (!canManageCharacter) {
+            void registerGameCompletion();
+        }
         saveScore(score);
     }
 
@@ -2460,6 +2576,7 @@ export default function HeadBreaker({
                 stopBackgroundMusic(gameAudioRef.current);
             }
             setLevelComplete(false);
+            setLevelTransitionPending(false);
             setLevel(1);
             setLevelTime(null);
             setScore(finalScore);
@@ -2526,6 +2643,7 @@ export default function HeadBreaker({
         }
         setLevelComplete(false);
         setLevel(startLevel);
+        setLevelTransitionPending(false);
         setLevelTime(startLevel === 3 ? 180 : null);
         setScore(0);
         setScoreMessage('');
@@ -2534,7 +2652,8 @@ export default function HeadBreaker({
         setPlaying(true);
     }
 
-    const guideLevel = canManageCharacter ? selectedLevel : level;
+    const guideLevel =
+        levelTransitionPending || !canManageCharacter ? level : selectedLevel;
 
     return (
         <div className="trip-dashboard head-breaker-page">
@@ -2664,24 +2783,34 @@ export default function HeadBreaker({
                                         </small>
                                     )}
                                 </div>
-                                {canManageCharacter && !playing && (
-                                    <label className="head-breaker-level-picker">
-                                        <span>Pilih level</span>
-                                        <select
-                                            value={selectedLevel}
-                                            onChange={(event) =>
-                                                setSelectedLevel(
-                                                    Number(event.target.value),
-                                                )
-                                            }
-                                            disabled={playing}
-                                        >
-                                            <option value={1}>Level 1</option>
-                                            <option value={2}>Level 2</option>
-                                            <option value={3}>Level 3</option>
-                                        </select>
-                                    </label>
-                                )}
+                                {canManageCharacter &&
+                                    !playing &&
+                                    !levelTransitionPending && (
+                                        <label className="head-breaker-level-picker">
+                                            <span>Pilih level</span>
+                                            <select
+                                                value={selectedLevel}
+                                                onChange={(event) =>
+                                                    setSelectedLevel(
+                                                        Number(
+                                                            event.target.value,
+                                                        ),
+                                                    )
+                                                }
+                                                disabled={playing}
+                                            >
+                                                <option value={1}>
+                                                    Level 1
+                                                </option>
+                                                <option value={2}>
+                                                    Level 2
+                                                </option>
+                                                <option value={3}>
+                                                    Level 3
+                                                </option>
+                                            </select>
+                                        </label>
+                                    )}
                                 <div className="head-breaker-best-score">
                                     <Trophy size={18} />
                                     <span>
@@ -2735,9 +2864,11 @@ export default function HeadBreaker({
                                 <ArkanoidCanvas
                                     playing={playing}
                                     startLevel={
-                                        canManageCharacter
-                                            ? selectedLevel
-                                            : level
+                                        playing || levelTransitionPending
+                                            ? level
+                                            : canManageCharacter
+                                              ? selectedLevel
+                                              : level
                                     }
                                     initialScore={score}
                                     supportCharacterIds={supportCharacterIds}
@@ -2751,6 +2882,7 @@ export default function HeadBreaker({
                                     onBallBounce={handleBallBounce}
                                     onExplosion={handleExplosion}
                                     onLevelChange={handleLevelChange}
+                                    onLevelTransition={handleLevelTransition}
                                     onLevelTimeChange={setLevelTime}
                                     onLevelComplete={handleLevelComplete}
                                     onLevel3SelectionRequest={
@@ -2764,18 +2896,22 @@ export default function HeadBreaker({
                                                 {finished ? '😵' : '🤣'}
                                             </span>
                                             <h2>
-                                                {levelComplete
-                                                    ? 'Level 3 selesai!'
-                                                    : finished
-                                                      ? 'Kepalanya jatuh!'
-                                                      : 'Siap main?'}
+                                                {levelTransitionPending
+                                                    ? `Level ${level} siap!`
+                                                    : levelComplete
+                                                      ? 'Level 3 selesai!'
+                                                      : finished
+                                                        ? 'Kepalanya jatuh!'
+                                                        : 'Siap main?'}
                                             </h2>
                                             <p>
-                                                {levelComplete
-                                                    ? `Semua 3 kepala bertahan 3 menit. Skor kamu ${score}!`
-                                                    : finished
-                                                      ? `Skor kamu ${score}. Coba bertahan lebih lama!`
-                                                      : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
+                                                {levelTransitionPending
+                                                    ? `Kepala berhasil masuk ke lubang. Baca petunjuk Level ${level}, lalu mulai saat siap.`
+                                                    : levelComplete
+                                                      ? `Semua 3 kepala bertahan 3 menit. Skor kamu ${score}!`
+                                                      : finished
+                                                        ? `Skor kamu ${score}. Coba bertahan lebih lama!`
+                                                        : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
                                             </p>
                                             {!finished && (
                                                 <div className="head-breaker-prestart-guide">
@@ -2838,7 +2974,11 @@ export default function HeadBreaker({
                                             <button
                                                 className="head-breaker-primary"
                                                 type="button"
-                                                onClick={startGame}
+                                                onClick={
+                                                    levelTransitionPending
+                                                        ? continueToNextLevel
+                                                        : startGame
+                                                }
                                                 disabled={
                                                     savingScore ||
                                                     (finished &&
@@ -2849,7 +2989,9 @@ export default function HeadBreaker({
                                                 <RotateCcw size={17} />
                                                 {finished
                                                     ? 'Main lagi'
-                                                    : 'Mulai main'}
+                                                    : levelTransitionPending
+                                                      ? `Mulai Level ${level}`
+                                                      : 'Mulai main'}
                                             </button>
                                         </div>
                                     </div>
@@ -2945,52 +3087,104 @@ export default function HeadBreaker({
                 }}
             >
                 <DialogContent className="head-breaker-reward-dialog">
-                    <DialogTitle>Level 3 tamat! Pilih hadiahmu</DialogTitle>
+                    <DialogTitle>
+                        {rewardClaim
+                            ? 'Hadiahmu'
+                            : rewardWinnerPosition !== null
+                              ? 'Kamu masuk 3 pemenang pertama!'
+                              : 'Level 3 selesai!'}
+                    </DialogTitle>
                     <DialogDescription>
                         {rewardClaim
                             ? 'Pilihan hadiahmu sudah tercatat. Admin akan memberikan hadiah ini.'
-                            : 'Pilih satu kartu tertutup untuk membuka hadiah. Pilihan hanya bisa dilakukan satu kali.'}
+                            : checkingRewardEligibility
+                              ? 'Mengecek urutan penyelesaian game...'
+                              : rewardEligibilityError
+                                ? 'Hasil permainan belum dapat diperiksa.'
+                                : rewardWinnerPosition !== null
+                                  ? `Kamu pemenang ke-${rewardWinnerPosition}. Pilih satu kartu tertutup untuk membuka hadiah.`
+                                  : rewardEligibilityChecked
+                                    ? 'Hadiah hanya untuk tiga peserta pertama yang menyelesaikan semua level.'
+                                    : 'Mengecek kelayakan hadiah...'}
                     </DialogDescription>
-                    <div className="head-breaker-reward-grid">
-                        {rewardOptions.map((option, index) => {
-                            const revealed = rewardRevealSlot === option.slot;
-                            const hasChosen =
-                                rewardRevealSlot !== null ||
-                                rewardClaim !== null;
+                    {(rewardClaim || rewardWinnerPosition !== null) && (
+                        <div className="head-breaker-reward-grid">
+                            {rewardOptions.map((option, index) => {
+                                const revealed =
+                                    rewardRevealSlot === option.slot;
+                                const hasChosen =
+                                    rewardRevealSlot !== null ||
+                                    rewardClaim !== null;
 
-                            return (
-                                <button
-                                    key={option.slot}
-                                    type="button"
-                                    className={`head-breaker-reward-card ${
-                                        revealed ? 'is-revealed' : 'is-hidden'
-                                    }`}
-                                    aria-label={
-                                        revealed
-                                            ? `Hadiah terpilih: ${option.name}`
-                                            : `Pilih kartu hadiah ${index + 1}`
-                                    }
-                                    disabled={
-                                        hasChosen ||
-                                        claimingReward ||
-                                        savingScore
-                                    }
-                                    onClick={() => claimReward(option.slot)}
-                                >
-                                    {revealed && option.imageUrl ? (
-                                        <img src={option.imageUrl} alt="" />
-                                    ) : (
-                                        <span>{revealed ? '🎉' : '🎁'}</span>
-                                    )}
-                                    <strong>
-                                        {revealed
-                                            ? option.name
-                                            : 'Kartu tertutup'}
-                                    </strong>
-                                </button>
-                            );
-                        })}
-                    </div>
+                                return (
+                                    <button
+                                        key={option.slot}
+                                        type="button"
+                                        className={`head-breaker-reward-card ${
+                                            revealed
+                                                ? 'is-revealed'
+                                                : 'is-hidden'
+                                        }`}
+                                        aria-label={
+                                            revealed
+                                                ? `Hadiah terpilih: ${option.name}`
+                                                : `Pilih kartu hadiah ${index + 1}`
+                                        }
+                                        disabled={
+                                            hasChosen ||
+                                            claimingReward ||
+                                            savingScore
+                                        }
+                                        onClick={() => claimReward(option.slot)}
+                                    >
+                                        {revealed && option.imageUrl ? (
+                                            <img src={option.imageUrl} alt="" />
+                                        ) : (
+                                            <span>
+                                                {revealed ? '🎉' : '🎁'}
+                                            </span>
+                                        )}
+                                        <strong>
+                                            {revealed
+                                                ? option.name
+                                                : 'Kartu tertutup'}
+                                        </strong>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    {checkingRewardEligibility && !rewardClaim && (
+                        <p className="head-breaker-reward-status" role="status">
+                            Menentukan tiga pemenang pertama...
+                        </p>
+                    )}
+                    {rewardEligibilityChecked &&
+                        rewardWinnerPosition === null &&
+                        !rewardClaim && (
+                            <p
+                                className="head-breaker-reward-status"
+                                role="status"
+                            >
+                                Kamu berhasil menyelesaikan semua level, tetapi
+                                kuota tiga pemenang sudah terpenuhi.
+                            </p>
+                        )}
+                    {rewardEligibilityError && !rewardClaim && (
+                        <div>
+                            <p className="head-breaker-message" role="alert">
+                                {rewardEligibilityError}
+                            </p>
+                            <button
+                                className="head-breaker-secondary"
+                                type="button"
+                                disabled={checkingRewardEligibility}
+                                onClick={() => void registerGameCompletion()}
+                            >
+                                Coba periksa lagi
+                            </button>
+                        </div>
+                    )}
                     {savingScore && !rewardClaim && (
                         <p className="head-breaker-reward-status" role="status">
                             Menyimpan hasil permainan...

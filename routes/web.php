@@ -70,6 +70,8 @@ Route::middleware('auth')->get('menunggu-persetujuan', function (Request $reques
 
 Route::middleware(['auth', 'trip.approved'])->group(function () {
     Route::get('head-breaker', [HeadBreakerController::class, 'index'])->name('head-breaker.index');
+    Route::post('head-breaker/selesai', [HeadBreakerController::class, 'completeGame'])
+        ->middleware('throttle:5,1')->name('head-breaker.complete');
     Route::post('head-breaker/skor', [HeadBreakerController::class, 'saveScore'])
         ->middleware('throttle:10,1')->name('head-breaker.score');
     Route::post('head-breaker/hadiah', [HeadBreakerController::class, 'claimReward'])
