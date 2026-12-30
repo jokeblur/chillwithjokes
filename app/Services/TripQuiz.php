@@ -30,6 +30,9 @@ use Illuminate\Support\Facades\Hash;
  *     todayCorrectCount: int,
  *     todayWrongCount: int,
  *     todayScore: int,
+ *     totalCorrectCount: int,
+ *     totalWrongCount: int,
+ *     totalScore: int,
  *     leaderboard: list<array{rank: int, name: string, score: int}>
  * }
  */
@@ -342,14 +345,20 @@ class TripQuiz
         $userRank = $quizStarted
             ? $ranking->search(fn (array $row): bool => $row['user_id'] === $user->id)
             : false;
-        $todayStats = DB::table('trip_quiz_attempts')
+        $quizStats = DB::table('trip_quiz_attempts')
             ->where('trip_id', $trip->id)
             ->where('user_id', $user->id)
-            ->where('quiz_date', $date)
+            ->whereBetween('quiz_date', [
+                $trip->start_date->toDateString(),
+                $date,
+            ])
             ->selectRaw('COUNT(*) as answered_count')
-            ->selectRaw('SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) as correct_count')
-            ->selectRaw('SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) as wrong_count')
-            ->selectRaw('COALESCE(SUM(score), 0) as today_score')
+            ->selectRaw('SUM(CASE WHEN quiz_date = ? AND is_correct = 1 THEN 1 ELSE 0 END) as today_correct_count', [$date])
+            ->selectRaw('SUM(CASE WHEN quiz_date = ? AND is_correct = 0 THEN 1 ELSE 0 END) as today_wrong_count', [$date])
+            ->selectRaw('COALESCE(SUM(CASE WHEN quiz_date = ? THEN score ELSE 0 END), 0) as today_score', [$date])
+            ->selectRaw('SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) as total_correct_count')
+            ->selectRaw('SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) as total_wrong_count')
+            ->selectRaw('COALESCE(SUM(score), 0) as total_score')
             ->first();
 
         return [
@@ -376,9 +385,12 @@ class TripQuiz
             'completed' => $completed,
             'myScore' => $userRank === false ? 0 : $ranking[$userRank]['score'],
             'myRank' => $userRank === false ? null : $userRank + 1,
-            'todayCorrectCount' => (int) ($todayStats->correct_count ?? 0),
-            'todayWrongCount' => (int) ($todayStats->wrong_count ?? 0),
-            'todayScore' => (int) ($todayStats->today_score ?? 0),
+            'todayCorrectCount' => (int) ($quizStats->today_correct_count ?? 0),
+            'todayWrongCount' => (int) ($quizStats->today_wrong_count ?? 0),
+            'todayScore' => (int) ($quizStats->today_score ?? 0),
+            'totalCorrectCount' => (int) ($quizStats->total_correct_count ?? 0),
+            'totalWrongCount' => (int) ($quizStats->total_wrong_count ?? 0),
+            'totalScore' => (int) ($quizStats->total_score ?? 0),
             'leaderboard' => $quizStarted ? $this->formatLeaderboard($ranking) : [],
         ];
     }

@@ -212,6 +212,36 @@ class TripQuizTest extends TestCase
             ->assertJsonPath('quiz.leaderboard.1.score', 0);
     }
 
+    public function test_personal_report_totals_correct_and_wrong_answers_from_the_trip_start(): void
+    {
+        $this->addQuestionPool(Trip::firstOrFail());
+        $player = User::factory()->create();
+        $firstQuestionId = $this->actingAs($player)->getJson(route('quiz.state'))->json('question.id');
+
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $firstQuestionId,
+            'answer' => 'salah',
+        ])
+            ->assertOk()
+            ->assertJsonPath('quiz.totalCorrectCount', 0)
+            ->assertJsonPath('quiz.totalWrongCount', 1)
+            ->assertJsonPath('quiz.totalScore', 0);
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 08:00', 'Asia/Jakarta'));
+        $secondQuestionId = $this->getJson(route('quiz.state'))->json('question.id');
+        $this->postJson(route('quiz.answer'), [
+            'question_id' => $secondQuestionId,
+            'answer' => 'biru',
+        ])
+            ->assertOk()
+            ->assertJsonPath('quiz.todayCorrectCount', 1)
+            ->assertJsonPath('quiz.todayWrongCount', 0)
+            ->assertJsonPath('quiz.todayScore', 50)
+            ->assertJsonPath('quiz.totalCorrectCount', 1)
+            ->assertJsonPath('quiz.totalWrongCount', 1)
+            ->assertJsonPath('quiz.totalScore', 50);
+    }
+
     public function test_dashboard_displays_the_live_leaderboard_above_trip_progress(): void
     {
         $this->addQuestionPool(Trip::firstOrFail());
@@ -363,6 +393,7 @@ class TripQuizTest extends TestCase
         $player = User::factory()->create();
 
         $answeredCount = 0;
+        $lastAnswerResponse = null;
         foreach (['07:30', '09:30', '11:30', '13:30', '15:30', '17:30', '19:30'] as $time) {
             $this->travelTo(CarbonImmutable::parse("2027-01-01 {$time}", 'Asia/Jakarta'));
             for ($slotAnswer = 0; $slotAnswer < 2; $slotAnswer++) {
@@ -381,13 +412,20 @@ class TripQuizTest extends TestCase
                     break;
                 }
                 $answeredCount++;
-                $this->postJson(route('quiz.answer'), [
+                $lastAnswerResponse = $this->postJson(route('quiz.answer'), [
                     'question_id' => $state['question']['id'],
                     'answer' => 'biru',
                 ])->assertOk()
                     ->assertJsonPath('quiz.answeredCount', $answeredCount);
             }
         }
+
+        $this->assertNotNull($lastAnswerResponse);
+        $lastAnswerResponse
+            ->assertJsonPath('quiz.question', null)
+            ->assertJsonPath('quiz.questionNumber', null)
+            ->assertJsonPath('quiz.completed', true)
+            ->assertJsonPath('quiz.answeredCount', 14);
 
         $this->getJson(route('quiz.state'))
             ->assertOk()

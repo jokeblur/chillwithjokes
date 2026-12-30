@@ -212,9 +212,9 @@ type QuizReport = {
     completed: boolean;
     myScore: number;
     myRank: number | null;
-    todayCorrectCount: number;
-    todayWrongCount: number;
-    todayScore: number;
+    totalCorrectCount: number;
+    totalWrongCount: number;
+    totalScore: number;
 };
 
 function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
@@ -305,13 +305,13 @@ function QuizLeaderboard({
                     </div>
                     <div className="quiz-personal-report-grid">
                         <span>
-                            <strong>{report.todayCorrectCount}</strong>Benar
+                            <strong>{report.totalCorrectCount}</strong>Benar
                         </span>
                         <span>
-                            <strong>{report.todayWrongCount}</strong>Salah
+                            <strong>{report.totalWrongCount}</strong>Salah
                         </span>
                         <span>
-                            <strong>{report.todayScore}</strong>Poin hari ini
+                            <strong>{report.totalScore}</strong>Poin total
                         </span>
                         <span>
                             <strong>{report.myRank ?? '-'}</strong>Peringkat
