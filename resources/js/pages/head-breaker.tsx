@@ -70,9 +70,7 @@ function getPaddleWidth(gameWidth: number, score: number): number {
         gameWidth * 0.52,
         Math.max(110, gameWidth * 0.165),
     );
-    const difficultyLevel = Math.floor(
-        score / POINTS_PER_DIFFICULTY_LEVEL,
-    );
+    const difficultyLevel = Math.floor(score / POINTS_PER_DIFFICULTY_LEVEL);
 
     return Math.max(
         baseWidth * MIN_PADDLE_WIDTH_RATIO,
@@ -117,9 +115,7 @@ function isHeadCharacterList(value: unknown): value is HeadCharacter[] {
     );
 }
 
-function isLiveGameData(
-    value: unknown,
-): value is {
+function isLiveGameData(value: unknown): value is {
     characters: HeadCharacter[];
     leaderboard: LeaderboardEntry[];
     headImageUrl: string | null;
@@ -133,7 +129,8 @@ function isLiveGameData(
         'leaderboard' in value &&
         isLeaderboard(value.leaderboard) &&
         'headImageUrl' in value &&
-        (typeof value.headImageUrl === 'string' || value.headImageUrl === null) &&
+        (typeof value.headImageUrl === 'string' ||
+            value.headImageUrl === null) &&
         'selectedCharacterId' in value &&
         (typeof value.selectedCharacterId === 'number' ||
             value.selectedCharacterId === null)
@@ -204,29 +201,26 @@ type GameBall = {
 
 type GameAudio = {
     context: AudioContext;
-    musicGain: GainNode;
     effectsGain: GainNode;
-    musicInterval: number | null;
-    musicStep: number;
+    music: HTMLAudioElement;
     lastBounceAt: number;
     musicVolume: number;
 };
 
 function createGameAudio(): GameAudio {
     const context = new window.AudioContext();
-    const musicGain = context.createGain();
     const effectsGain = context.createGain();
-    musicGain.gain.value = 0;
     effectsGain.gain.value = 0;
-    musicGain.connect(context.destination);
     effectsGain.connect(context.destination);
 
     return {
         context,
-        musicGain,
         effectsGain,
-        musicInterval: null,
-        musicStep: 0,
+        music: Object.assign(document.createElement('audio'), {
+            loop: true,
+            preload: 'auto',
+            src: '/audio/head-breaker.mp3',
+        }),
         lastBounceAt: 0,
         musicVolume: 0.32,
     };
@@ -261,65 +255,15 @@ function playTone(
 }
 
 function startBackgroundMusic(audio: GameAudio) {
-    if (audio.musicInterval !== null) return;
-
-    const melody = [
-        220, 261.63, 233.08, 261.63, 196, 233.08, 174.61, 196,
-        220, 311.13, 277.18, 233.08, 196, 174.61, 164.81, 196,
-    ];
-    const bass = [55, 65.41, 58.27, 49];
-    const pulse = [110, 130.81, 116.54, 98];
-    audio.musicGain.gain.setTargetAtTime(
-        audio.musicVolume,
-        audio.context.currentTime,
-        0.15,
-    );
-
-    const playStep = () => {
-        const step = audio.musicStep;
-        playTone(
-            audio,
-            audio.musicGain,
-            melody[step] ?? melody[0],
-            0.18,
-            0.3,
-            'sawtooth',
-        );
-        if (step % 2 === 1) {
-            playTone(
-                audio,
-                audio.musicGain,
-                bass[Math.floor(step / 2) % bass.length] ?? bass[0],
-                0.36,
-                0.22,
-                'sine',
-            );
-        }
-        playTone(
-            audio,
-            audio.musicGain,
-            pulse[Math.floor(step / 4) % pulse.length] ?? pulse[0],
-            0.08,
-            0.12,
-            'square',
-        );
-        audio.musicStep = (step + 1) % melody.length;
-    };
-
-    playStep();
-    audio.musicInterval = window.setInterval(playStep, 220);
+    audio.music.volume = audio.musicVolume;
+    if (!audio.music.paused) return;
+    void audio.music.play().catch((error: unknown) => {
+        console.error('Musik Head Breaker gagal diputar:', error);
+    });
 }
 
 function stopBackgroundMusic(audio: GameAudio) {
-    if (audio.musicInterval !== null) {
-        window.clearInterval(audio.musicInterval);
-        audio.musicInterval = null;
-    }
-    audio.musicGain.gain.setTargetAtTime(
-        0.0001,
-        audio.context.currentTime,
-        0.05,
-    );
+    audio.music.pause();
 }
 
 function playPaddleBounce(audio: GameAudio) {
@@ -358,8 +302,7 @@ function playBombExplosion(audio: GameAudio) {
     );
     const samples = buffer.getChannelData(0);
     for (let index = 0; index < sampleCount; index++) {
-        samples[index] =
-            (Math.random() * 2 - 1) * (1 - index / sampleCount);
+        samples[index] = (Math.random() * 2 - 1) * (1 - index / sampleCount);
     }
 
     const noise = audio.context.createBufferSource();
@@ -586,7 +529,11 @@ function ArkanoidCanvas({
         let elapsedGameTime = 0;
         let bricks: LevelBrick[] = [];
 
-        function positionOverBricks(x: number, y: number, radius: number): boolean {
+        function positionOverBricks(
+            x: number,
+            y: number,
+            radius: number,
+        ): boolean {
             if (level !== 2) return false;
             return bricks.some(
                 (brick) =>
@@ -612,13 +559,11 @@ function ArkanoidCanvas({
                     x: minX + Math.random() * (maxX - minX),
                     y: minY + Math.random() * (maxY - minY),
                 };
-                if (positionOverBricks(candidate.x, candidate.y, radius)) continue;
+                if (positionOverBricks(candidate.x, candidate.y, radius))
+                    continue;
                 if (
                     avoid &&
-                    Math.hypot(
-                        candidate.x - avoid.x,
-                        candidate.y - avoid.y,
-                    ) <
+                    Math.hypot(candidate.x - avoid.x, candidate.y - avoid.y) <
                         radius * 2
                 ) {
                     continue;
@@ -680,13 +625,8 @@ function ArkanoidCanvas({
 
         function placeLevelHole() {
             const minX = levelHole.radius + 20;
-            const maxX = Math.max(
-                minX,
-                gameWidth - levelHole.radius - 20,
-            );
-            levelHole.x =
-                minX +
-                Math.random() * Math.max(1, maxX - minX);
+            const maxX = Math.max(minX, gameWidth - levelHole.radius - 20);
+            levelHole.x = minX + Math.random() * Math.max(1, maxX - minX);
             levelHole.y = 48;
             levelHole.active = true;
         }
@@ -706,9 +646,7 @@ function ArkanoidCanvas({
                 for (let column = 0; column < columns; column++) {
                     const hitPoints = 1 + Math.floor(Math.random() * 3);
                     bricks.push({
-                        x:
-                            margin +
-                            column * (brickWidth + gap),
+                        x: margin + column * (brickWidth + gap),
                         y: 42 + row * (brickHeight + gap),
                         width: brickWidth,
                         height: brickHeight,
@@ -737,19 +675,17 @@ function ArkanoidCanvas({
             onLevelTimeChangeRef.current(180);
             onLevelChangeRef.current(3);
 
-                const selectedImages = supportCharacterIds
-                    .map((characterId) => {
-                        const character = characters.find(
-                            (candidate) => candidate.id === characterId,
-                        );
-                        if (!character) return null;
-                        const image = new Image();
-                        image.src = character.imageUrl;
-                        return image;
-                    })
-                    .filter(
-                        (image): image is HTMLImageElement => image !== null,
+            const selectedImages = supportCharacterIds
+                .map((characterId) => {
+                    const character = characters.find(
+                        (candidate) => candidate.id === characterId,
                     );
+                    if (!character) return null;
+                    const image = new Image();
+                    image.src = character.imageUrl;
+                    return image;
+                })
+                .filter((image): image is HTMLImageElement => image !== null);
             state.balls = [
                 {
                     x: gameWidth / 2,
@@ -951,8 +887,7 @@ function ArkanoidCanvas({
 
                         if (distance < 0.001) {
                             const angle =
-                                ((firstIndex * 31 + secondIndex * 17) %
-                                    360) *
+                                ((firstIndex * 31 + secondIndex * 17) % 360) *
                                 (Math.PI / 180);
                             deltaX = Math.cos(angle);
                             deltaY = Math.sin(angle);
@@ -970,10 +905,7 @@ function ArkanoidCanvas({
 
                         first.x = Math.max(
                             getBallRadius(first),
-                            Math.min(
-                                gameWidth - getBallRadius(first),
-                                first.x,
-                            ),
+                            Math.min(gameWidth - getBallRadius(first), first.x),
                         );
                         second.x = Math.max(
                             getBallRadius(second),
@@ -984,17 +916,11 @@ function ArkanoidCanvas({
                         );
                         first.y = Math.max(
                             getBallRadius(first),
-                            Math.min(
-                                paddleY - getBallRadius(first),
-                                first.y,
-                            ),
+                            Math.min(paddleY - getBallRadius(first), first.y),
                         );
                         second.y = Math.max(
                             getBallRadius(second),
-                            Math.min(
-                                paddleY - getBallRadius(second),
-                                second.y,
-                            ),
+                            Math.min(paddleY - getBallRadius(second), second.y),
                         );
 
                         const relativeX = second.vx - first.vx;
@@ -1009,7 +935,8 @@ function ArkanoidCanvas({
                             second.vx += impulse * normalX;
                             second.vy += impulse * normalY;
                             if (
-                                elapsedGameTime - first.lastCollisionAt > 0.05 &&
+                                elapsedGameTime - first.lastCollisionAt >
+                                    0.05 &&
                                 elapsedGameTime - second.lastCollisionAt > 0.05
                             ) {
                                 first.lastCollisionAt = elapsedGameTime;
@@ -1019,12 +946,9 @@ function ArkanoidCanvas({
                         }
 
                         for (const ball of [first, second]) {
-                            const ballSpeed =
-                                Math.hypot(ball.vx, ball.vy) || 1;
-                            ball.vx =
-                                (ball.vx / ballSpeed) * commonSpeed;
-                            ball.vy =
-                                (ball.vy / ballSpeed) * commonSpeed;
+                            const ballSpeed = Math.hypot(ball.vx, ball.vy) || 1;
+                            ball.vx = (ball.vx / ballSpeed) * commonSpeed;
+                            ball.vy = (ball.vy / ballSpeed) * commonSpeed;
                         }
                     }
                 }
@@ -1108,21 +1032,6 @@ function ArkanoidCanvas({
 
             if (powerUp.active) {
                 ctx.save();
-                ctx.beginPath();
-                ctx.arc(
-                    powerUp.x,
-                    powerUp.y,
-                    powerUpRadius,
-                    0,
-                    Math.PI * 2,
-                );
-                ctx.fillStyle =
-                    powerUp.kind === 'grow' ? '#f7c94b' : '#86b7d8';
-                ctx.fill();
-                ctx.strokeStyle =
-                    powerUp.kind === 'grow' ? '#fff3ad' : '#d6efff';
-                ctx.lineWidth = 3;
-                ctx.stroke();
                 ctx.font = '24px sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
@@ -1162,6 +1071,9 @@ function ArkanoidCanvas({
                     ? headImageRef.current
                     : ball.image;
                 if (headImage?.complete && headImage.naturalWidth > 0) {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, currentBallRadius, 0, Math.PI * 2);
+                    ctx.clip();
                     ctx.drawImage(
                         headImage,
                         -currentBallRadius,
@@ -1188,26 +1100,16 @@ function ArkanoidCanvas({
             previousTime = time;
             elapsedGameTime += elapsed;
 
-            if (
-                level === 1 &&
-                state.score >= 1000 &&
-                !levelHole.active
-            ) {
+            if (level === 1 && state.score >= 1000 && !levelHole.active) {
                 placeLevelHole();
                 onLevelChangeRef.current(1);
             }
 
-            if (
-                bomb.active &&
-                elapsedGameTime >= nextBombMove
-            ) {
+            if (bomb.active && elapsedGameTime >= nextBombMove) {
                 moveBomb();
             }
 
-            if (
-                powerUp.active &&
-                elapsedGameTime >= nextPowerUpMove
-            ) {
+            if (powerUp.active && elapsedGameTime >= nextPowerUpMove) {
                 movePowerUp();
             }
 
@@ -1265,10 +1167,7 @@ function ArkanoidCanvas({
                 if (
                     levelHole.active &&
                     ball.isPlayerBall &&
-                    Math.hypot(
-                        ball.x - levelHole.x,
-                        ball.y - levelHole.y,
-                    ) <=
+                    Math.hypot(ball.x - levelHole.x, ball.y - levelHole.y) <=
                         getBallRadius(ball) + levelHole.radius * 0.55
                 ) {
                     if (level === 1) {
@@ -1290,10 +1189,8 @@ function ArkanoidCanvas({
                             Math.min(brick.y + brick.height, ball.y),
                         );
                         if (
-                            Math.hypot(
-                                ball.x - closestX,
-                                ball.y - closestY,
-                            ) <= getBallRadius(ball) &&
+                            Math.hypot(ball.x - closestX, ball.y - closestY) <=
+                                getBallRadius(ball) &&
                             elapsedGameTime - brick.lastHitAt >= 0.12
                         ) {
                             brick.lastHitAt = elapsedGameTime;
@@ -1327,9 +1224,7 @@ function ArkanoidCanvas({
                                 ball.vx = -Math.abs(ball.vx);
                             } else if (cameFromRight) {
                                 ball.x =
-                                    brick.x +
-                                    brick.width +
-                                    getBallRadius(ball);
+                                    brick.x + brick.width + getBallRadius(ball);
                                 ball.vx = Math.abs(ball.vx);
                             } else if (
                                 ball.y < brick.y ||
@@ -1404,13 +1299,16 @@ function ArkanoidCanvas({
                                 Math.floor(Math.random() * otherImages.length)
                             ] ?? headImageRef.current;
                         spawnedBalls.push({
-                            x: ball.x + Math.cos(angle) * currentBallRadius * 0.6,
-                            y: ball.y + Math.sin(angle) * currentBallRadius * 0.6,
+                            x:
+                                ball.x +
+                                Math.cos(angle) * currentBallRadius * 0.6,
+                            y:
+                                ball.y +
+                                Math.sin(angle) * currentBallRadius * 0.6,
                             vx: Math.cos(angle) * speed,
                             vy: Math.sin(angle) * speed,
                             rotation: Math.random() * Math.PI * 2,
-                            rotationDirection:
-                                Math.random() < 0.5 ? -1 : 1,
+                            rotationDirection: Math.random() < 0.5 ? -1 : 1,
                             isPlayerBall: false,
                             image,
                             sizeEffect: null,
@@ -1445,14 +1343,9 @@ function ArkanoidCanvas({
                     withinPaddle
                 ) {
                     ball.y = paddleY - currentBallRadius;
-                    const impact =
-                        (ball.x - state.paddleX) / (paddleWidth / 2);
-                    const clampedImpact = Math.max(
-                        -1,
-                        Math.min(1, impact),
-                    );
-                    const paddleAngle =
-                        clampedImpact * (Math.PI * 0.34);
+                    const impact = (ball.x - state.paddleX) / (paddleWidth / 2);
+                    const clampedImpact = Math.max(-1, Math.min(1, impact));
+                    const paddleAngle = clampedImpact * (Math.PI * 0.34);
                     ball.vx = Math.sin(paddleAngle) * speed;
                     ball.vy = -Math.cos(paddleAngle) * speed;
                     ball.rotationDirection *= -1;
@@ -1466,10 +1359,10 @@ function ArkanoidCanvas({
                     scoreChanged = true;
                 }
 
+                const smoothSpinSpeed = 0.42;
                 ball.rotation =
                     (ball.rotation +
-                        (ball.rotationDirection * speed * elapsed) /
-                            (currentBallRadius * 1.8)) %
+                        ball.rotationDirection * smoothSpinSpeed * elapsed) %
                     (Math.PI * 2);
 
                 if (ball.y - currentBallRadius > gameHeight) {
@@ -1572,9 +1465,7 @@ function HeadCharacterCard({
         <section className="head-breaker-card">
             <div className="head-breaker-card-heading">
                 <div>
-                    <span className="head-breaker-overline">
-                        KHUSUS ADMIN
-                    </span>
+                    <span className="head-breaker-overline">KHUSUS ADMIN</span>
                     <h2>Tambah karakter</h2>
                 </div>
                 <Upload size={19} />
@@ -1591,9 +1482,8 @@ function HeadCharacterCard({
                 )}
             </div>
             <p>
-                Unggah karakter baru untuk ditambahkan ke pilihan semua
-                pemain. PNG transparan mempertahankan bentuknya; JPG/WEBP
-                dicrop bulat.
+                Unggah karakter baru untuk ditambahkan ke pilihan semua pemain.
+                PNG transparan mempertahankan bentuknya; JPG/WEBP dicrop bulat.
             </p>
             <label
                 className="head-breaker-name-label"
@@ -1683,8 +1573,7 @@ function HeadCharacterSelector({
             ) : (
                 <div className="head-breaker-character-list">
                     {characters.map((character) => {
-                        const isSelected =
-                            character.id === selectedCharacterId;
+                        const isSelected = character.id === selectedCharacterId;
 
                         return (
                             <div
@@ -1702,10 +1591,7 @@ function HeadCharacterSelector({
                                     onClick={() => onSelect(character.id)}
                                 >
                                     <span>
-                                        <img
-                                            src={character.imageUrl}
-                                            alt=""
-                                        />
+                                        <img src={character.imageUrl} alt="" />
                                     </span>
                                     <strong>{character.name}</strong>
                                     <small>
@@ -1821,15 +1707,13 @@ export default function HeadBreaker({
     const { auth } = usePage().props;
     const [playing, setPlaying] = useState(false);
     const [selectedLevel, setSelectedLevel] = useState(1);
-    const [supportCharacterIds, setSupportCharacterIds] = useState<number[]>([]);
+    const [supportCharacterIds, setSupportCharacterIds] = useState<number[]>(
+        [],
+    );
     const [level3SelectionOpen, setLevel3SelectionOpen] = useState(false);
     const [soundEnabled, setSoundEnabled] = useState(true);
     const [musicVolume, setMusicVolume] = useState(32);
     const [soundMessage, setSoundMessage] = useState('');
-    const [challengeNotice, setChallengeNotice] = useState<{
-        text: string;
-        kind: 'bomb' | 'grow' | 'shrink' | 'level';
-    } | null>(null);
     const [level, setLevel] = useState(1);
     const [levelTime, setLevelTime] = useState<number | null>(null);
     const [levelComplete, setLevelComplete] = useState(false);
@@ -1862,7 +1746,6 @@ export default function HeadBreaker({
     >(null);
     const previewObjectUrl = useRef<string | null>(null);
     const gameAudioRef = useRef<GameAudio | null>(null);
-    const challengeTimerRef = useRef<number | null>(null);
     const soundEnabledRef = useRef(soundEnabled);
     const userName = auth.user?.name ?? 'Peserta';
 
@@ -1884,9 +1767,6 @@ export default function HeadBreaker({
 
     useEffect(
         () => () => {
-            if (challengeTimerRef.current !== null) {
-                window.clearTimeout(challengeTimerRef.current);
-            }
             const audio = gameAudioRef.current;
             if (!audio) return;
             stopBackgroundMusic(audio);
@@ -1936,11 +1816,7 @@ export default function HeadBreaker({
         const audio = gameAudioRef.current;
         if (!audio) return;
         audio.musicVolume = value / 100;
-        audio.musicGain.gain.setTargetAtTime(
-            soundEnabledRef.current ? audio.musicVolume : 0.0001,
-            audio.context.currentTime,
-            0.05,
-        );
+        audio.music.volume = soundEnabledRef.current ? audio.musicVolume : 0;
     }
 
     function toggleGameSound() {
@@ -1977,70 +1853,26 @@ export default function HeadBreaker({
         if (soundEnabledRef.current && audio) playBallBounce(audio);
     }
 
-    function showChallengeNotice(
-        text: string,
-        kind: 'bomb' | 'grow' | 'shrink' | 'level',
-        duration: number,
-    ) {
-        if (challengeTimerRef.current !== null) {
-            window.clearTimeout(challengeTimerRef.current);
-        }
-        setChallengeNotice({ text, kind });
-        challengeTimerRef.current = window.setTimeout(() => {
-            setChallengeNotice(null);
-            challengeTimerRef.current = null;
-        }, duration);
-    }
-
     function handleBombSpawn() {
-        showChallengeNotice(
-            'Bom muncul! Jaga bola kepala asli agar tidak kena bom.',
-            'bomb',
-            6000,
-        );
+        // Notifikasi sengaja tidak ditampilkan.
     }
 
     function handleBombHit() {
-        showChallengeNotice(
-            'Bom kena! Pertahankan bola kepala asli supaya permainan tidak berakhir.',
-            'bomb',
-            6000,
-        );
+        // Notifikasi sengaja tidak ditampilkan.
     }
 
     function handlePowerUpHit(kind: 'grow' | 'shrink') {
-        showChallengeNotice(
-            kind === 'grow'
-                ? 'Kepala kena kaca pembesar! Kepalamu membesar selama 10 detik.'
-                : 'Kepala kena serum pengecil! Kepalamu mengecil selama 10 detik.',
-            kind,
-            10000,
-        );
+        void kind;
     }
 
     function handleLevelChange(nextLevel: number) {
         setLevel(nextLevel);
         if (nextLevel === 1) {
             setLevelTime(null);
-            showChallengeNotice(
-                'Lubang muncul di atas! Masukkan kepala asli ke lubang untuk lanjut Level 2.',
-                'level',
-                6000,
-            );
         } else if (nextLevel === 2) {
             setLevelTime(null);
-            showChallengeNotice(
-                'Level 2! Pecahkan susunan batu kayu, lalu masuk lubang.',
-                'level',
-                6000,
-            );
         } else if (nextLevel === 3) {
             setLevelTime(180);
-            showChallengeNotice(
-                'Level 3! Pertahankan kepala asli dan 3 kepala pendamping selama 3 menit.',
-                'level',
-                6000,
-            );
         }
     }
 
@@ -2087,7 +1919,6 @@ export default function HeadBreaker({
         setLevelTime(0);
         setPlaying(false);
         setFinished(true);
-        setChallengeNotice(null);
         saveScore(score);
     }
 
@@ -2241,8 +2072,7 @@ export default function HeadBreaker({
                 },
                 onError: (errors) => {
                     setCharacterSelectionMessage(
-                        errors.character_id ??
-                            'Karakter bola gagal diganti.',
+                        errors.character_id ?? 'Karakter bola gagal diganti.',
                     );
                 },
                 onNetworkError: () => {
@@ -2302,11 +2132,6 @@ export default function HeadBreaker({
         (finalScore: number) => {
             if (gameAudioRef.current) {
                 stopBackgroundMusic(gameAudioRef.current);
-            }
-            setChallengeNotice(null);
-            if (challengeTimerRef.current !== null) {
-                window.clearTimeout(challengeTimerRef.current);
-                challengeTimerRef.current = null;
             }
             setLevelComplete(false);
             setLevel(1);
@@ -2368,17 +2193,10 @@ export default function HeadBreaker({
 
     function startGame() {
         startGameAudio();
-        const startLevel = canManageCharacter
-            ? selectedLevel
-            : 1;
+        const startLevel = canManageCharacter ? selectedLevel : 1;
         if (startLevel === 3 && supportCharacterIds.length !== 3) {
             setLevel3SelectionOpen(true);
             return;
-        }
-        setChallengeNotice(null);
-        if (challengeTimerRef.current !== null) {
-            window.clearTimeout(challengeTimerRef.current);
-            challengeTimerRef.current = null;
         }
         setLevelComplete(false);
         setLevel(startLevel);
@@ -2511,7 +2329,10 @@ export default function HeadBreaker({
                                     {levelTime !== null && (
                                         <small>
                                             0{Math.floor(levelTime / 60)}:
-                                            {String(levelTime % 60).padStart(2, '0')}
+                                            {String(levelTime % 60).padStart(
+                                                2,
+                                                '0',
+                                            )}
                                         </small>
                                     )}
                                 </div>
@@ -2585,7 +2406,11 @@ export default function HeadBreaker({
                             <div className="head-breaker-arena">
                                 <ArkanoidCanvas
                                     playing={playing}
-                                    startLevel={canManageCharacter ? selectedLevel : level}
+                                    startLevel={
+                                        canManageCharacter
+                                            ? selectedLevel
+                                            : level
+                                    }
                                     initialScore={score}
                                     supportCharacterIds={supportCharacterIds}
                                     headImageUrl={characterImageUrl}
@@ -2603,7 +2428,9 @@ export default function HeadBreaker({
                                     onLevelChange={handleLevelChange}
                                     onLevelTimeChange={setLevelTime}
                                     onLevelComplete={handleLevelComplete}
-                                    onLevel3SelectionRequest={handleLevel3SelectionRequest}
+                                    onLevel3SelectionRequest={
+                                        handleLevel3SelectionRequest
+                                    }
                                 />
                                 {!playing && (
                                     <div className="head-breaker-overlay">
@@ -2615,15 +2442,15 @@ export default function HeadBreaker({
                                                 {levelComplete
                                                     ? 'Level 3 selesai!'
                                                     : finished
-                                                    ? 'Kepalanya jatuh!'
-                                                    : 'Siap main?'}
+                                                      ? 'Kepalanya jatuh!'
+                                                      : 'Siap main?'}
                                             </h2>
                                             <p>
                                                 {levelComplete
                                                     ? `Semua 3 kepala bertahan 3 menit. Skor kamu ${score}!`
                                                     : finished
-                                                    ? `Skor kamu ${score}. Coba bertahan lebih lama!`
-                                                    : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
+                                                      ? `Skor kamu ${score}. Coba bertahan lebih lama!`
+                                                      : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
                                             </p>
                                             <button
                                                 className="head-breaker-primary"
@@ -2646,14 +2473,6 @@ export default function HeadBreaker({
                                 )}
                             </div>
 
-                            {challengeNotice && (
-                                <p
-                                    className={`head-breaker-challenge head-breaker-challenge-${challengeNotice.kind}`}
-                                    role="status"
-                                >
-                                    {challengeNotice.text}
-                                </p>
-                            )}
                             {soundMessage && (
                                 <p
                                     className="head-breaker-message"
@@ -2732,7 +2551,8 @@ export default function HeadBreaker({
                 <DialogContent className="head-breaker-mobile-dialog">
                     <DialogTitle>Pilih 3 kepala pendamping</DialogTitle>
                     <DialogDescription>
-                        Pilih tepat 3 karakter selain kepala asli. Keempat kepala harus bertahan selama 3 menit.
+                        Pilih tepat 3 karakter selain kepala asli. Keempat
+                        kepala harus bertahan selama 3 menit.
                     </DialogDescription>
                     <div className="head-breaker-support-list">
                         {characters
@@ -2741,10 +2561,9 @@ export default function HeadBreaker({
                                     character.id !== selectedCharacterId,
                             )
                             .map((character) => {
-                                const isSelected =
-                                    supportCharacterIds.includes(
-                                        character.id,
-                                    );
+                                const isSelected = supportCharacterIds.includes(
+                                    character.id,
+                                );
                                 return (
                                     <button
                                         key={character.id}
@@ -2754,9 +2573,7 @@ export default function HeadBreaker({
                                         }`}
                                         aria-pressed={isSelected}
                                         onClick={() =>
-                                            toggleSupportCharacter(
-                                                character.id,
-                                            )
+                                            toggleSupportCharacter(character.id)
                                         }
                                     >
                                         {character.imageUrl ? (
@@ -2791,9 +2608,7 @@ export default function HeadBreaker({
                     setMobilePanel(open ? 'leaderboard' : null)
                 }
             >
-                <DialogContent
-                    className="head-breaker-mobile-dialog"
-                >
+                <DialogContent className="head-breaker-mobile-dialog">
                     <DialogTitle>Leaderboard Kapalo Batu</DialogTitle>
                     <DialogDescription>
                         Peringkat sepuluh skor tertinggi peserta.
@@ -2810,9 +2625,7 @@ export default function HeadBreaker({
                     setMobilePanel(open ? 'character' : null)
                 }
             >
-                <DialogContent
-                    className="head-breaker-mobile-dialog"
-                >
+                <DialogContent className="head-breaker-mobile-dialog">
                     <DialogTitle>
                         {canManageCharacter
                             ? 'Karakter Kapalo Batu'
