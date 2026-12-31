@@ -1184,6 +1184,41 @@
     font-size: 11px;
 }
 
+.head-breaker-leaderboard-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    margin-top: 11px;
+    color: #788273;
+    font-size: 9px;
+}
+
+.head-breaker-leaderboard-pagination button {
+    display: inline-flex;
+    min-height: 28px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 5px;
+    color: #526253;
+    background: #edf3eb;
+    border: 0;
+    border-radius: 7px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.head-breaker-leaderboard-pagination button:disabled {
+    color: #a7ada2;
+    background: #f4f4f0;
+    cursor: not-allowed;
+}
+
+.head-breaker-leaderboard-pagination > span {
+    white-space: nowrap;
+}
+
 .head-breaker-player-details {
     display: grid;
     min-width: 0;

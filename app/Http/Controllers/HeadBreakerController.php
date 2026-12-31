@@ -30,6 +30,8 @@ class HeadBreakerController extends Controller
 
     private const RESCUE_SCORE_PENALTY = 50;
 
+    private const LEADERBOARD_PAGE_SIZE = 10;
+
     public function index(Request $request): Response
     {
         $user = $this->user($request);
@@ -41,6 +43,7 @@ class HeadBreakerController extends Controller
         );
         $customAccessories = $this->customAccessoryOptions();
         $customAccessoryLookup = $this->customAccessoryLookup($customAccessories);
+        $leaderboardPageCount = $this->leaderboardPageCount();
         $rewardClaim = DB::table('head_breaker_reward_claims')
             ->where('user_id', $user->id)
             ->first(['reward_slot', 'reward', 'fulfilled_at']);
@@ -54,7 +57,9 @@ class HeadBreakerController extends Controller
                 $customAccessoryLookup,
             ),
             'customAccessories' => $customAccessories,
-            'leaderboard' => $this->leaderboard($customAccessoryLookup),
+            'leaderboard' => $this->leaderboard($customAccessoryLookup, 1),
+            'leaderboardPage' => 1,
+            'leaderboardPageCount' => $leaderboardPageCount,
             'canManageCharacter' => $user->can('manage-trip'),
             'cheatEnabled' => $this->cheatEnabled(),
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
@@ -488,6 +493,9 @@ class HeadBreakerController extends Controller
 
     public function leaderboardData(Request $request): JsonResponse
     {
+        $data = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
         $user = $this->user($request);
         $player = DB::table('head_breaker_players')
             ->where('user_id', $user->id)
@@ -499,10 +507,14 @@ class HeadBreakerController extends Controller
         );
         $customAccessories = $this->customAccessoryOptions();
         $customAccessoryLookup = $this->customAccessoryLookup($customAccessories);
+        $pageCount = $this->leaderboardPageCount();
+        $page = min((int) ($data['page'] ?? 1), $pageCount);
 
         return response()->json([
             'characters' => $characters,
-            'leaderboard' => $this->leaderboard($customAccessoryLookup),
+            'leaderboard' => $this->leaderboard($customAccessoryLookup, $page),
+            'leaderboardPage' => $page,
+            'leaderboardPageCount' => $pageCount,
             'cheatEnabled' => $this->cheatEnabled(),
             'headImageUrl' => $selectedCharacter['imageUrl'] ?? null,
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
@@ -751,7 +763,7 @@ class HeadBreakerController extends Controller
      * @param  array<int, array{id: int, name: string, imageUrl: string}>  $customAccessoryLookup
      * @return list<array{rank: int, playerKey: string, name: string, score: int, highestLevel: int|null, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
      */
-    private function leaderboard(array $customAccessoryLookup): array
+    private function leaderboard(array $customAccessoryLookup, int $page): array
     {
         $defaultCharacter = DB::table('head_breaker_characters')
             ->orderBy('id')
@@ -769,7 +781,7 @@ class HeadBreakerController extends Controller
             ->orderByDesc('players.best_score')
             ->orderBy('users.name')
             ->orderBy('users.id')
-            ->limit(10)
+            ->forPage($page, self::LEADERBOARD_PAGE_SIZE)
             ->get([
                 'users.id as user_id',
                 'users.name',
@@ -784,11 +796,12 @@ class HeadBreakerController extends Controller
                 'completions.id as completed_level_three_id',
             ])
             ->values()
-            ->map(function (object $player, int $index) use ($defaultCharacter, $customAccessoryLookup): array {
+            ->map(function (object $player, int $index) use ($defaultCharacter, $customAccessoryLookup, $page): array {
                 $characterId = $player->character_id ?? $defaultCharacter?->id;
                 $updatedAt = $player->character_updated_at ?? $defaultCharacter?->updated_at;
-                $hasEverRankedFirst = $index === 0 || $player->ranked_first_at !== null;
-                if ($index === 0 && $player->ranked_first_at === null) {
+                $rank = (($page - 1) * self::LEADERBOARD_PAGE_SIZE) + $index + 1;
+                $hasEverRankedFirst = $rank === 1 || $player->ranked_first_at !== null;
+                if ($rank === 1 && $player->ranked_first_at === null) {
                     DB::table('head_breaker_players')
                         ->where('user_id', $player->user_id)
                         ->whereNull('ranked_first_at')
@@ -809,7 +822,7 @@ class HeadBreakerController extends Controller
                         : null);
 
                 return [
-                    'rank' => $index + 1,
+                    'rank' => $rank,
                     'playerKey' => hash_hmac(
                         'sha256',
                         (string) $player->user_id,
@@ -832,6 +845,20 @@ class HeadBreakerController extends Controller
             ->all();
 
         return array_values($leaderboard);
+    }
+
+    private function leaderboardPageCount(): int
+    {
+        $count = DB::table('head_breaker_players as players')
+            ->join('users', 'users.id', '=', 'players.user_id')
+            ->where('players.best_score', '>', 0)
+            ->where('users.is_approved', true)
+            ->where('users.is_active', true)
+            ->where('users.role', 'peserta')
+            ->whereNull('users.deleted_at')
+            ->count();
+
+        return max(1, (int) ceil($count / self::LEADERBOARD_PAGE_SIZE));
     }
 
     /**

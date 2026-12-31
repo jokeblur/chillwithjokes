@@ -4,6 +4,8 @@ import {
     ArrowDown,
     ArrowUp,
     ArrowUpRight,
+    ChevronLeft,
+    ChevronRight,
     Gamepad2,
     Gift,
     LogOut,
@@ -178,6 +180,8 @@ type Props = {
     accessories: CharacterAccessory[];
     customAccessories: CustomAccessoryOption[];
     leaderboard: LeaderboardEntry[];
+    leaderboardPage: number;
+    leaderboardPageCount: number;
     selectedCharacterId: number | null;
     rewardOptions: RewardOption[];
     rewardClaim: {
@@ -371,6 +375,8 @@ function isHeadCharacterList(value: unknown): value is HeadCharacter[] {
 function isLiveGameData(value: unknown): value is {
     characters: HeadCharacter[];
     leaderboard: LeaderboardEntry[];
+    leaderboardPage: number;
+    leaderboardPageCount: number;
     cheatEnabled: boolean;
     customAccessories: CustomAccessoryOption[];
     headImageUrl: string | null;
@@ -384,6 +390,14 @@ function isLiveGameData(value: unknown): value is {
         isHeadCharacterList(value.characters) &&
         'leaderboard' in value &&
         isLeaderboard(value.leaderboard) &&
+        'leaderboardPage' in value &&
+        typeof value.leaderboardPage === 'number' &&
+        Number.isInteger(value.leaderboardPage) &&
+        value.leaderboardPage >= 1 &&
+        'leaderboardPageCount' in value &&
+        typeof value.leaderboardPageCount === 'number' &&
+        Number.isInteger(value.leaderboardPageCount) &&
+        value.leaderboardPageCount >= value.leaderboardPage &&
         'cheatEnabled' in value &&
         typeof value.cheatEnabled === 'boolean' &&
         'customAccessories' in value &&
@@ -2967,16 +2981,26 @@ function LeaderboardCard({
     leaderboard,
     movements,
     error,
+    page,
+    pageCount,
+    onPageChange,
 }: {
     leaderboard: LeaderboardEntry[];
     movements: Map<string, number>;
     error: string;
+    page: number;
+    pageCount: number;
+    onPageChange: (page: number) => void;
 }) {
     return (
         <section className="head-breaker-card head-breaker-leaderboard">
             <div className="head-breaker-card-heading">
                 <div>
-                    <span className="head-breaker-overline">TOP 10</span>
+                    <span className="head-breaker-overline">
+                        {leaderboard.length > 0
+                            ? `PERINGKAT ${leaderboard[0].rank}–${leaderboard[leaderboard.length - 1].rank}`
+                            : 'LEADERBOARD'}
+                    </span>
                     <h2>Leaderboard</h2>
                 </div>
                 <Trophy size={19} />
@@ -3058,6 +3082,32 @@ function LeaderboardCard({
                         );
                     })}
                 </ol>
+            )}
+            {pageCount > 1 && (
+                <nav
+                    className="head-breaker-leaderboard-pagination"
+                    aria-label="Halaman leaderboard"
+                >
+                    <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => onPageChange(page - 1)}
+                    >
+                        <ChevronLeft size={14} aria-hidden="true" />
+                        Sebelumnya
+                    </button>
+                    <span>
+                        Halaman {page} dari {pageCount}
+                    </span>
+                    <button
+                        type="button"
+                        disabled={page >= pageCount}
+                        onClick={() => onPageChange(page + 1)}
+                    >
+                        Berikutnya
+                        <ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                </nav>
             )}
             {error && (
                 <p className="head-breaker-message" role="status">
@@ -3526,6 +3576,8 @@ export default function HeadBreaker({
     rewardClaim,
     rewardClaims,
     rescueQuestions,
+    leaderboardPage: initialLeaderboardPage,
+    leaderboardPageCount: initialLeaderboardPageCount,
 }: Props) {
     const { auth } = usePage().props;
     const [playing, setPlaying] = useState(false);
@@ -4518,6 +4570,12 @@ export default function HeadBreaker({
     }, [answeringRescue, gameOver, rescueChallenge]);
 
     const [leaderboardState, setLeaderboardState] = useState(leaderboard);
+    const [leaderboardPage, setLeaderboardPage] = useState(
+        initialLeaderboardPage,
+    );
+    const [leaderboardPageCount, setLeaderboardPageCount] = useState(
+        initialLeaderboardPageCount,
+    );
     const [rankMovements, setRankMovements] = useState<Map<string, number>>(
         () => new Map(),
     );
@@ -4532,7 +4590,9 @@ export default function HeadBreaker({
         );
         rankMovementsRef.current = new Map();
         setRankMovements(new Map());
-    }, [leaderboard]);
+        setLeaderboardPage(initialLeaderboardPage);
+        setLeaderboardPageCount(initialLeaderboardPageCount);
+    }, [initialLeaderboardPage, initialLeaderboardPageCount, leaderboard]);
     useEffect(() => {
         let controller: AbortController | null = null;
         async function refreshLeaderboard() {
@@ -4540,11 +4600,14 @@ export default function HeadBreaker({
             const request = new AbortController();
             controller = request;
             try {
-                const response = await fetch('/head-breaker/leaderboard', {
-                    headers: { Accept: 'application/json' },
-                    cache: 'no-store',
-                    signal: request.signal,
-                });
+                const response = await fetch(
+                    `/head-breaker/leaderboard?page=${leaderboardPage}`,
+                    {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                        signal: request.signal,
+                    },
+                );
                 if (!response.ok) {
                     throw new Error('Leaderboard belum dapat diperbarui.');
                 }
@@ -4580,6 +4643,8 @@ export default function HeadBreaker({
                     rankMovementsRef.current = nextMovements;
                     setRankMovements(nextMovements);
                     setLeaderboardState(data.leaderboard);
+                    setLeaderboardPage(data.leaderboardPage);
+                    setLeaderboardPageCount(data.leaderboardPageCount);
                     setCharacters(data.characters);
                     setCustomAccessories(data.customAccessories);
                     setCheatEnabled(data.cheatEnabled);
@@ -4596,6 +4661,7 @@ export default function HeadBreaker({
                 }
             }
         }
+        void refreshLeaderboard();
         const timer = window.setInterval(
             () => void refreshLeaderboard(),
             15_000,
@@ -4604,7 +4670,7 @@ export default function HeadBreaker({
             controller?.abort();
             window.clearInterval(timer);
         };
-    }, []);
+    }, [leaderboardPage]);
 
     function startGame() {
         startGameAudio();
@@ -5299,6 +5365,9 @@ export default function HeadBreaker({
                                 leaderboard={leaderboardState}
                                 movements={rankMovements}
                                 error={leaderboardError}
+                                page={leaderboardPage}
+                                pageCount={leaderboardPageCount}
+                                onPageChange={setLeaderboardPage}
                             />
                         </aside>
                     </div>
@@ -5513,12 +5582,15 @@ export default function HeadBreaker({
                 <DialogContent className="head-breaker-mobile-dialog">
                     <DialogTitle>Leaderboard Kapalo Batu</DialogTitle>
                     <DialogDescription>
-                        Peringkat sepuluh skor tertinggi peserta.
+                        Peringkat skor tertinggi peserta.
                     </DialogDescription>
                     <LeaderboardCard
                         leaderboard={leaderboardState}
                         movements={rankMovements}
                         error={leaderboardError}
+                        page={leaderboardPage}
+                        pageCount={leaderboardPageCount}
+                        onPageChange={setLeaderboardPage}
                     />
                 </DialogContent>
             </Dialog>

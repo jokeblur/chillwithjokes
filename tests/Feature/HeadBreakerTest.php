@@ -319,6 +319,64 @@ class HeadBreakerTest extends TestCase
             ->value('ranked_first_at'));
     }
 
+    public function test_leaderboard_paginates_with_global_ranks_and_clamps_removed_pages(): void
+    {
+        $participants = [];
+        $now = now();
+
+        for ($rank = 1; $rank <= 12; $rank++) {
+            $participant = User::factory()->create([
+                'name' => sprintf('Pemain %02d', $rank),
+                'role' => 'peserta',
+                'is_approved' => true,
+            ]);
+            $participants[] = $participant;
+            DB::table('head_breaker_players')->insert([
+                'user_id' => $participant->id,
+                'best_score' => 1300 - $rank,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        $this->actingAs($participants[0])
+            ->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('leaderboardPage', 1)
+                ->where('leaderboardPageCount', 2)
+                ->has('leaderboard', 10));
+
+        $this->getJson(route('head-breaker.leaderboard', ['page' => 1]))
+            ->assertOk()
+            ->assertJsonPath('leaderboardPage', 1)
+            ->assertJsonPath('leaderboardPageCount', 2)
+            ->assertJsonPath('leaderboard.0.rank', 1)
+            ->assertJsonPath('leaderboard.9.rank', 10)
+            ->assertJsonCount(10, 'leaderboard');
+
+        $this->getJson(route('head-breaker.leaderboard', ['page' => 2]))
+            ->assertOk()
+            ->assertJsonPath('leaderboardPage', 2)
+            ->assertJsonPath('leaderboardPageCount', 2)
+            ->assertJsonPath('leaderboard.0.rank', 11)
+            ->assertJsonPath('leaderboard.1.rank', 12)
+            ->assertJsonCount(2, 'leaderboard');
+
+        DB::table('head_breaker_players')
+            ->whereIn('user_id', array_map(
+                fn (User $participant): int => $participant->id,
+                array_slice($participants, 3),
+            ))
+            ->update(['best_score' => 0]);
+
+        $this->getJson(route('head-breaker.leaderboard', ['page' => 2]))
+            ->assertOk()
+            ->assertJsonPath('leaderboardPage', 1)
+            ->assertJsonPath('leaderboardPageCount', 1)
+            ->assertJsonPath('leaderboard.0.rank', 1)
+            ->assertJsonCount(3, 'leaderboard');
+    }
+
     public function test_participants_can_record_their_highest_level(): void
     {
         $participant = User::factory()->create([
