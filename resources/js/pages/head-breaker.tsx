@@ -2845,6 +2845,15 @@ function CharacterAccessoryEditor({
 }) {
     const previewRef = useRef<HTMLDivElement>(null);
     const draggingAccessory = useRef<AccessoryType | null>(null);
+    const activePointers = useRef(new Map<number, { x: number; y: number }>());
+    const gestureStart = useRef<{
+        distance: number;
+        angle: number;
+        scale: number;
+        rotation: number;
+    } | null>(null);
+    const [selectedAccessory, setSelectedAccessory] =
+        useState<AccessoryType | null>(null);
     const accessoryOptions: AccessoryOption[] = [
         ...CHARACTER_ACCESSORY_OPTIONS,
         ...customAccessories.map((option) => ({
@@ -2869,6 +2878,7 @@ function CharacterAccessoryEditor({
         );
         if (!option) return;
 
+        setSelectedAccessory(type);
         onChange([
             ...accessories,
             {
@@ -2928,6 +2938,94 @@ function CharacterAccessoryEditor({
         updateAccessory(type, { x, y });
     }
 
+    function quickUpdateAccessory(
+        type: AccessoryType,
+        updates: Partial<CharacterAccessory>,
+    ) {
+        setSelectedAccessory(type);
+        updateAccessory(type, updates);
+    }
+
+    function handlePreviewPointerDown(
+        event: ReactPointerEvent<HTMLDivElement>,
+    ) {
+        activePointers.current.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+        });
+
+        if (activePointers.current.size === 2) {
+            const points = Array.from(activePointers.current.values());
+            const dx = points[1].x - points[0].x;
+            const dy = points[1].y - points[0].y;
+            const accessory = accessories.find(
+                (item) => item.type === draggingAccessory.current,
+            );
+            gestureStart.current = {
+                distance: Math.max(1, Math.hypot(dx, dy)),
+                angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+                scale: accessory?.scale ?? 100,
+                rotation: accessory?.rotation ?? 0,
+            };
+        }
+    }
+
+    function handlePreviewPointerMove(
+        event: ReactPointerEvent<HTMLDivElement>,
+    ) {
+        if (!activePointers.current.has(event.pointerId)) return;
+        activePointers.current.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+        });
+
+        if (activePointers.current.size >= 2) {
+            const type = draggingAccessory.current ?? selectedAccessory;
+            if (!type) return;
+            const points = Array.from(activePointers.current.values());
+            if (points.length < 2) return;
+            const dx = points[1].x - points[0].x;
+            const dy = points[1].y - points[0].y;
+            const distance = Math.max(1, Math.hypot(dx, dy));
+            const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+            const start = gestureStart.current;
+            if (!start) return;
+
+            let rotation = start.rotation + angle - start.angle;
+            if (rotation > 180) rotation -= 360;
+            if (rotation < -180) rotation += 360;
+            const scale =
+                Math.round(
+                    Math.max(
+                        50,
+                        Math.min(
+                            200,
+                            start.scale * (distance / start.distance),
+                        ),
+                    ) / 5,
+                ) * 5;
+
+            updateAccessory(type, {
+                scale,
+                rotation: Math.round(rotation),
+            });
+            return;
+        }
+
+        const type = draggingAccessory.current;
+        if (type !== null) moveAccessory(event, type);
+    }
+
+    function handlePreviewPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+        activePointers.current.delete(event.pointerId);
+        if (activePointers.current.size < 2) {
+            gestureStart.current = null;
+        }
+        if (activePointers.current.size === 0) {
+            draggingAccessory.current = null;
+        }
+    }
+
     return (
         <div className="head-breaker-accessory-editor">
             <div className="head-breaker-card-heading">
@@ -2944,27 +3042,20 @@ function CharacterAccessoryEditor({
             ) : (
                 <>
                     <p className="head-breaker-accessory-hint">
-                        Seret aksesori pada wajah untuk mengatur posisinya.
-                        Tekan Simpan aksesori agar tetap tersimpan di karakter
-                        pilihanmu setelah refresh.
+                        Seret aksesori untuk memindahkan, atau gunakan dua jari
+                        untuk memperbesar dan memutar. Kamu juga bisa memakai
+                        tombol putar dan ukuran di bawah. Tekan Simpan aksesori
+                        agar tetap tersimpan di karakter pilihanmu setelah
+                        refresh.
                     </p>
                     <div
                         ref={previewRef}
                         className="head-breaker-accessory-preview"
                         aria-label="Pratinjau karakter; seret aksesori untuk mengubah posisi"
-                        onPointerMove={(event) => {
-                            const type = draggingAccessory.current;
-                            if (type !== null) moveAccessory(event, type);
-                        }}
-                        onPointerUp={() => {
-                            draggingAccessory.current = null;
-                        }}
-                        onPointerCancel={() => {
-                            draggingAccessory.current = null;
-                        }}
-                        onLostPointerCapture={() => {
-                            draggingAccessory.current = null;
-                        }}
+                        onPointerDown={handlePreviewPointerDown}
+                        onPointerMove={handlePreviewPointerMove}
+                        onPointerUp={handlePreviewPointerEnd}
+                        onPointerCancel={handlePreviewPointerEnd}
                     >
                         <img
                             className="head-breaker-accessory-face"
@@ -2981,7 +3072,11 @@ function CharacterAccessoryEditor({
                                 <button
                                     key={accessory.type}
                                     type="button"
-                                    className="head-breaker-accessory-drag"
+                                    className={`head-breaker-accessory-drag ${
+                                        selectedAccessory === accessory.type
+                                            ? 'is-selected'
+                                            : ''
+                                    }`}
                                     aria-label={`Geser ${option?.label ?? 'aksesori'}`}
                                     style={{
                                         left: `${accessory.x}%`,
@@ -2989,8 +3084,16 @@ function CharacterAccessoryEditor({
                                     }}
                                     onPointerDown={(event) => {
                                         event.preventDefault();
+                                        setSelectedAccessory(accessory.type);
                                         draggingAccessory.current =
                                             accessory.type;
+                                        activePointers.current.set(
+                                            event.pointerId,
+                                            {
+                                                x: event.clientX,
+                                                y: event.clientY,
+                                            },
+                                        );
                                         if (
                                             previewRef.current &&
                                             'setPointerCapture' in
@@ -3090,6 +3193,94 @@ function CharacterAccessoryEditor({
                                                 }
                                             >
                                                 Hapus
+                                            </button>
+                                        </div>
+                                        <div className="head-breaker-accessory-quick-actions">
+                                            <button
+                                                type="button"
+                                                aria-label={`Perkecil ${option.label}`}
+                                                disabled={
+                                                    saving ||
+                                                    accessory.scale <= 50
+                                                }
+                                                onClick={() =>
+                                                    quickUpdateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            scale: Math.max(
+                                                                50,
+                                                                accessory.scale -
+                                                                    10,
+                                                            ),
+                                                        },
+                                                    )
+                                                }
+                                            >
+                                                A- 10%
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label={`Besarkan ${option.label}`}
+                                                disabled={
+                                                    saving ||
+                                                    accessory.scale >= 200
+                                                }
+                                                onClick={() =>
+                                                    quickUpdateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            scale: Math.min(
+                                                                200,
+                                                                accessory.scale +
+                                                                    10,
+                                                            ),
+                                                        },
+                                                    )
+                                                }
+                                            >
+                                                A+ 10%
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label={`Putar kiri ${option.label}`}
+                                                disabled={saving}
+                                                onClick={() =>
+                                                    quickUpdateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            rotation:
+                                                                accessory.rotation -
+                                                                    15 <
+                                                                -180
+                                                                    ? 180
+                                                                    : accessory.rotation -
+                                                                      15,
+                                                        },
+                                                    )
+                                                }
+                                            >
+                                                ↶ 15°
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label={`Putar kanan ${option.label}`}
+                                                disabled={saving}
+                                                onClick={() =>
+                                                    quickUpdateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            rotation:
+                                                                accessory.rotation +
+                                                                    15 >
+                                                                180
+                                                                    ? -180
+                                                                    : accessory.rotation +
+                                                                      15,
+                                                        },
+                                                    )
+                                                }
+                                            >
+                                                ↷ 15°
                                             </button>
                                         </div>
                                         <label className="head-breaker-accessory-slider">
