@@ -877,7 +877,9 @@ function ArkanoidCanvas({
         };
         let level = startLevel;
         let level3StartedAt: number | null = null;
+        let level3ActiveElapsed = 0;
         let level3PocketPhase = false;
+        let level3PocketMessageExpiresAt = 0;
         let level3PottedHeads = 0;
         let level3PocketPositions: { x: number; y: number }[] = [];
         let level3ZoomSpawnCount = 0;
@@ -1048,6 +1050,8 @@ function ArkanoidCanvas({
             powerUp.hasSpawned = false;
             powerUp.kind = null;
             level3PocketPhase = false;
+            level3PocketMessageExpiresAt = 0;
+            level3ActiveElapsed = 0;
             level3PottedHeads = 0;
             level3PocketPositions = [];
             level3ZoomSpawnCount = 0;
@@ -1303,6 +1307,7 @@ function ArkanoidCanvas({
             ball.vy = -gameWidth * 0.3;
             if (level === 3 && level3StartedAt === null) {
                 level3StartedAt = elapsedGameTime;
+                level3ActiveElapsed = 0;
                 nextLevel3ZoomSpawnAt =
                     elapsedGameTime + LEVEL_3_ZOOM_FIRST_SPAWN_SECONDS;
                 nextPowerUpMove =
@@ -1310,7 +1315,7 @@ function ArkanoidCanvas({
                 lastLevelTime = LEVEL_3_DURATION_SECONDS;
                 onLevelTimeChangeRef.current(LEVEL_3_DURATION_SECONDS);
             }
-            previousTime = null;
+            previousTime = level === 3 ? performance.now() : null;
         }
 
         function handleCanvasPointerDown(event: PointerEvent) {
@@ -1698,25 +1703,20 @@ function ArkanoidCanvas({
                 ctx.restore();
             });
 
-            if (level3PocketPhase) {
+            if (
+                level3PocketPhase &&
+                performance.now() < level3PocketMessageExpiresAt
+            ) {
                 ctx.save();
                 ctx.font = '600 14px sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 const message = `Masukkan semua kepala ke lubang (${level3PottedHeads}/${LEVEL_3_TOTAL_HEAD_COUNT})`;
-                const messageWidth = ctx.measureText(message).width + 28;
-                ctx.fillStyle = 'rgba(7, 20, 17, 0.82)';
-                ctx.beginPath();
-                ctx.roundRect(
-                    (gameWidth - messageWidth) / 2,
-                    20,
-                    messageWidth,
-                    34,
-                    17,
-                );
-                ctx.fill();
+                const messageY = gameHeight / 2;
                 ctx.fillStyle = '#fff';
-                ctx.fillText(message, gameWidth / 2, 37);
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+                ctx.shadowBlur = 4;
+                ctx.fillText(message, gameWidth / 2, messageY);
                 ctx.restore();
             }
 
@@ -1773,6 +1773,10 @@ function ArkanoidCanvas({
                 previousTime === null
                     ? 0
                     : Math.min((time - previousTime) / 1000, 0.035);
+            const frameElapsed =
+                previousTime === null
+                    ? 0
+                    : Math.max(0, (time - previousTime) / 1000);
             previousTime = time;
             elapsedGameTime += elapsed;
 
@@ -1790,12 +1794,10 @@ function ArkanoidCanvas({
             }
 
             if (level === 3 && level3StartedAt !== null && !level3PocketPhase) {
+                level3ActiveElapsed += frameElapsed;
                 const remaining = Math.max(
                     0,
-                    Math.ceil(
-                        LEVEL_3_DURATION_SECONDS -
-                            (elapsedGameTime - level3StartedAt),
-                    ),
+                    Math.ceil(LEVEL_3_DURATION_SECONDS - level3ActiveElapsed),
                 );
                 if (remaining !== lastLevelTime) {
                     lastLevelTime = remaining;
@@ -1803,6 +1805,7 @@ function ArkanoidCanvas({
                 }
                 if (remaining === 0) {
                     level3PocketPhase = true;
+                    level3PocketMessageExpiresAt = time + 5000;
                     level3PocketPositions = chooseRandomPositions(
                         getBilliardPocketPositions(),
                         LEVEL_3_ACTIVE_POCKET_COUNT,
@@ -2679,6 +2682,7 @@ function CharacterAccessoryEditor({
                             <button
                                 key={option.type}
                                 type="button"
+                                aria-label={`Tambah ${option.label}`}
                                 onClick={() => addAccessory(option.type)}
                                 disabled={
                                     saving ||
@@ -2686,7 +2690,11 @@ function CharacterAccessoryEditor({
                                         MAX_CHARACTER_ACCESSORIES
                                 }
                             >
-                                + {option.label}
+                                <img
+                                    src={accessorySvgDataUrl(option)}
+                                    alt=""
+                                    draggable={false}
+                                />
                             </button>
                         ))}
                     </div>
