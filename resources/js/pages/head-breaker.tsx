@@ -304,6 +304,12 @@ const LEVEL_3_DURATION_SECONDS = 180;
 const LEVEL_3_ATTEMPTS_PER_GAME = 2;
 const LEVEL_3_MAX_SPEED_MULTIPLIER = 1.75;
 const LEVEL_3_RETRY_SCORE = 1000;
+const COIN_SCORE = 50;
+const NOTE_SCORE = 200;
+const COIN_MIN_SPAWN_SECONDS = 8;
+const COIN_SPAWN_VARIANCE_SECONDS = 5;
+const NOTE_MIN_SPAWN_SECONDS = 14;
+const NOTE_SPAWN_VARIANCE_SECONDS = 8;
 
 function getPaddleWidth(gameWidth: number, score: number): number {
     const baseWidth = Math.min(
@@ -447,15 +453,46 @@ function isRescueChallenge(value: unknown): value is RescueChallenge {
 }
 
 async function cropHead(file: File): Promise<File> {
-    const source = await createImageBitmap(file);
+    let bitmap: ImageBitmap | null = null;
+    if (typeof createImageBitmap === 'function') {
+        try {
+            bitmap = await createImageBitmap(file);
+        } catch {
+            bitmap = null;
+        }
+    }
+
+    let fallbackImage: HTMLImageElement | null = null;
+    if (!bitmap) {
+        const objectUrl = URL.createObjectURL(file);
+        fallbackImage = await new Promise<HTMLImageElement>(
+            (resolve, reject) => {
+                const image = new Image();
+                image.onload = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    resolve(image);
+                };
+                image.onerror = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    reject(new Error('Foto gagal dibuka. Coba foto lain.'));
+                };
+                image.src = objectUrl;
+            },
+        );
+    }
+
+    const source = bitmap ?? fallbackImage;
+    if (!source) {
+        throw new Error('Foto gagal dibuka. Coba foto lain.');
+    }
     const cropSize = Math.min(source.width, source.height);
     const canvas = document.createElement('canvas');
     canvas.width = 384;
     canvas.height = 384;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { colorSpace: 'srgb' });
 
     if (!context) {
-        source.close();
+        bitmap?.close();
         throw new Error('Foto belum dapat diproses di perangkat ini.');
     }
 
@@ -477,7 +514,7 @@ async function cropHead(file: File): Promise<File> {
             384,
         );
     } finally {
-        source.close();
+        bitmap?.close();
     }
 
     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -682,7 +719,7 @@ function ArkanoidCanvas({
     onLevelChange: (level: number) => void;
     onLevelTransition: (level: number) => void;
     onLevelTimeChange: (seconds: number) => void;
-    onLevelComplete: () => void;
+    onLevelComplete: (score: number) => void;
     onLevel3SelectionRequest: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -706,6 +743,8 @@ function ArkanoidCanvas({
         new Map<AccessoryType, HTMLImageElement>(),
     );
     const canvasBackgroundRef = useRef<HTMLImageElement | null>(null);
+    const rupiahCoinImageRef = useRef<HTMLImageElement | null>(null);
+    const rupiahNoteImageRef = useRef<HTMLImageElement | null>(null);
     const bonusHeadImagesRef = useRef<HTMLImageElement[]>([]);
     const supportHeadImagesRef = useRef<HTMLImageElement[]>([]);
 
@@ -732,6 +771,20 @@ function ArkanoidCanvas({
 
         return () => {
             canvasBackgroundRef.current = null;
+        };
+    }, []);
+
+    useEffect(() => {
+        const coin = new Image();
+        coin.src = '/images/head-breaker-rupiah-coin.png';
+        rupiahCoinImageRef.current = coin;
+        const note = new Image();
+        note.src = '/images/head-breaker-rupiah-note.png';
+        rupiahNoteImageRef.current = note;
+
+        return () => {
+            rupiahCoinImageRef.current = null;
+            rupiahNoteImageRef.current = null;
         };
     }, []);
 
@@ -796,7 +849,7 @@ function ArkanoidCanvas({
         if (!playing) return;
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d', { colorSpace: 'srgb' });
         if (!context) return;
         const gameCanvas = canvas;
         const ctx = context;
@@ -859,6 +912,20 @@ function ArkanoidCanvas({
             hasSpawned: false,
             kind: null as 'grow' | 'shrink' | 'speed' | 'zoom' | null,
         };
+        const rupiahRewardRadius = 24;
+        const rupiahReward = {
+            x: gameWidth / 2,
+            y: Math.max(42, rupiahRewardRadius + 18),
+            active: false,
+            kind: null as 'coin' | 'note' | null,
+            expiresAt: 0,
+        };
+        const scoreEffects: {
+            text: string;
+            x: number;
+            y: number;
+            expiresAt: number;
+        }[] = [];
         type LevelBrick = {
             x: number;
             y: number;
@@ -883,7 +950,10 @@ function ArkanoidCanvas({
         let level3PottedHeads = 0;
         let level3PocketPositions: { x: number; y: number }[] = [];
         let level3ZoomSpawnCount = 0;
+        let level3PaddleBounceCount = 0;
         let nextLevel3ZoomSpawnAt = 0;
+        let nextCoinSpawnAt = 6;
+        let nextNoteSpawnAt = 12;
         let lastLevelTime = LEVEL_3_DURATION_SECONDS;
         let nextBombMove = 6;
         let nextPowerUpMove = 6;
@@ -989,6 +1059,17 @@ function ArkanoidCanvas({
             nextPowerUpMove = elapsedGameTime + 6;
         }
 
+        function placeRupiahReward(kind: 'coin' | 'note') {
+            const avoid = bomb.active ? bomb : powerUp.active ? powerUp : null;
+            const position = findSafeItemPosition(rupiahRewardRadius, avoid);
+            rupiahReward.x = position.x;
+            rupiahReward.y = position.y;
+            rupiahReward.kind = kind;
+            rupiahReward.active = true;
+            rupiahReward.expiresAt =
+                elapsedGameTime + (kind === 'coin' ? 10 : 12);
+        }
+
         function placeLevelHole() {
             const positions = getLevel12HolePositions();
             const position =
@@ -1003,6 +1084,10 @@ function ArkanoidCanvas({
         function enterLevel2() {
             level = 2;
             levelHole.active = false;
+            rupiahReward.active = false;
+            rupiahReward.kind = null;
+            nextCoinSpawnAt = elapsedGameTime + 6;
+            nextNoteSpawnAt = elapsedGameTime + 12;
             const columns = gameWidth < 500 ? 7 : 10;
             const rows = 5;
             const gap = 6;
@@ -1049,6 +1134,10 @@ function ArkanoidCanvas({
             powerUp.active = false;
             powerUp.hasSpawned = false;
             powerUp.kind = null;
+            rupiahReward.active = false;
+            rupiahReward.kind = null;
+            nextCoinSpawnAt = elapsedGameTime + 6;
+            nextNoteSpawnAt = elapsedGameTime + 12;
             level3PocketPhase = false;
             level3PocketMessageExpiresAt = 0;
             level3ActiveElapsed = 0;
@@ -1076,6 +1165,7 @@ function ArkanoidCanvas({
                     return image;
                 })
                 .filter((image): image is HTMLImageElement => image !== null);
+            const supportSpeed = speedForLevel();
             state.balls = [
                 {
                     x: gameWidth / 2,
@@ -1092,10 +1182,10 @@ function ArkanoidCanvas({
                     protectedHead: true,
                 },
                 {
-                    x: gameWidth * 0.25,
-                    y: gameHeight * 0.3,
-                    vx: -speedForLevel(),
-                    vy: speedForLevel() * 0.8,
+                    x: gameWidth * 0.2,
+                    y: gameHeight * 0.68,
+                    vx: -supportSpeed * 0.72,
+                    vy: -supportSpeed * 0.69,
                     rotation: 0,
                     rotationDirection: -1,
                     isPlayerBall: false,
@@ -1106,10 +1196,10 @@ function ArkanoidCanvas({
                     protectedHead: true,
                 },
                 {
-                    x: gameWidth * 0.5,
-                    y: gameHeight * 0.3,
-                    vx: speedForLevel(),
-                    vy: speedForLevel() * 0.8,
+                    x: gameWidth * 0.8,
+                    y: gameHeight * 0.68,
+                    vx: supportSpeed * 0.38,
+                    vy: -supportSpeed * 0.925,
                     rotation: 0,
                     rotationDirection: 1,
                     isPlayerBall: false,
@@ -1243,6 +1333,22 @@ function ArkanoidCanvas({
                     Math.min(paddleY - powerUpRadius - 8, powerUp.y * scaleY),
                 );
             }
+            if (rupiahReward.active) {
+                rupiahReward.x = Math.max(
+                    rupiahRewardRadius + 8,
+                    Math.min(
+                        gameWidth - rupiahRewardRadius - 8,
+                        rupiahReward.x * scaleX,
+                    ),
+                );
+                rupiahReward.y = Math.max(
+                    rupiahRewardRadius + 8,
+                    Math.min(
+                        paddleY - rupiahRewardRadius - 8,
+                        rupiahReward.y * scaleY,
+                    ),
+                );
+            }
             if (levelHole.active) {
                 levelHole.x = Math.max(
                     levelHole.radius,
@@ -1331,10 +1437,7 @@ function ArkanoidCanvas({
                         : getPaddleWidth(gameWidth, state.score);
                     state.paddleX = Math.max(
                         paddleWidth / 2,
-                        Math.min(
-                            gameWidth - paddleWidth / 2,
-                            state.paddleX,
-                        ),
+                        Math.min(gameWidth - paddleWidth / 2, state.paddleX),
                     );
                     state.paddleTargetX = Math.max(
                         paddleWidth / 2,
@@ -1625,6 +1728,49 @@ function ArkanoidCanvas({
                 ctx.restore();
             }
 
+            if (rupiahReward.active && rupiahReward.kind !== null) {
+                const rewardImage =
+                    rupiahReward.kind === 'coin'
+                        ? rupiahCoinImageRef.current
+                        : rupiahNoteImageRef.current;
+                if (rewardImage?.complete && rewardImage.naturalWidth > 0) {
+                    const size =
+                        rupiahReward.kind === 'coin'
+                            ? rupiahRewardRadius * 2
+                            : rupiahRewardRadius * 2.4;
+                    ctx.save();
+                    ctx.drawImage(
+                        rewardImage,
+                        rupiahReward.x - size / 2,
+                        rupiahReward.y - size / 2,
+                        size,
+                        size,
+                    );
+                    ctx.restore();
+                }
+            }
+
+            for (let index = scoreEffects.length - 1; index >= 0; index--) {
+                const effect = scoreEffects[index];
+                if (elapsedGameTime >= effect.expiresAt) {
+                    scoreEffects.splice(index, 1);
+                    continue;
+                }
+                const remaining = effect.expiresAt - elapsedGameTime;
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, remaining / 0.35);
+                ctx.fillStyle = '#fff3a6';
+                ctx.strokeStyle = '#5e3a12';
+                ctx.lineWidth = 4;
+                ctx.font = '800 28px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.strokeText(effect.text, effect.x, effect.y);
+                ctx.fillText(effect.text, effect.x, effect.y);
+                ctx.restore();
+                effect.y -= 0.45;
+            }
+
             const paddle = ctx.createLinearGradient(
                 state.paddleX - paddleWidth / 2,
                 paddleY,
@@ -1780,6 +1926,14 @@ function ArkanoidCanvas({
             previousTime = time;
             elapsedGameTime += elapsed;
 
+            if (
+                rupiahReward.active &&
+                elapsedGameTime >= rupiahReward.expiresAt
+            ) {
+                rupiahReward.active = false;
+                rupiahReward.kind = null;
+            }
+
             if (level === 1 && state.score >= 1000 && !levelHole.active) {
                 placeLevelHole();
                 onLevelChangeRef.current(1);
@@ -1908,7 +2062,7 @@ function ArkanoidCanvas({
                     level3PottedHeads += 1;
                     if (level3PottedHeads >= LEVEL_3_TOTAL_HEAD_COUNT) {
                         onScoreChangeRef.current(state.score);
-                        onLevelCompleteRef.current();
+                        onLevelCompleteRef.current(state.score);
                         return;
                     }
                     continue;
@@ -2092,6 +2246,32 @@ function ArkanoidCanvas({
                     powerUp.active = false;
                 }
 
+                if (
+                    rupiahReward.active &&
+                    rupiahReward.kind !== null &&
+                    Math.hypot(
+                        ball.x - rupiahReward.x,
+                        ball.y - rupiahReward.y,
+                    ) <=
+                        currentBallRadius + rupiahRewardRadius
+                ) {
+                    const points =
+                        rupiahReward.kind === 'coin' ? COIN_SCORE : NOTE_SCORE;
+                    state.score += points;
+                    scoreEffects.push({
+                        text: `+${points}`,
+                        x: rupiahReward.x,
+                        y: rupiahReward.y - 8,
+                        expiresAt: elapsedGameTime + 1.2,
+                    });
+                    rupiahReward.active = false;
+                    rupiahReward.kind = null;
+                    paddleWidth = paddleFullWidthCheat
+                        ? gameWidth
+                        : getPaddleWidth(gameWidth, state.score);
+                    scoreChanged = true;
+                }
+
                 const withinPaddle =
                     ball.x + currentBallRadius >=
                         state.paddleX - paddleWidth / 2 &&
@@ -2106,7 +2286,20 @@ function ArkanoidCanvas({
                     ball.y = paddleY - currentBallRadius;
                     const impact = (ball.x - state.paddleX) / (paddleWidth / 2);
                     const clampedImpact = Math.max(-1, Math.min(1, impact));
-                    const paddleAngle = clampedImpact * (Math.PI * 0.34);
+                    let paddleAngle = clampedImpact * (Math.PI * 0.34);
+                    if (level === 3) {
+                        const bounceNudge =
+                            level3PaddleBounceCount % 2 === 0 ? -0.12 : 0.12;
+                        const maxPaddleAngle = Math.PI * 0.34;
+                        paddleAngle = Math.max(
+                            -maxPaddleAngle,
+                            Math.min(maxPaddleAngle, paddleAngle + bounceNudge),
+                        );
+                        if (Math.abs(paddleAngle) < 0.12) {
+                            paddleAngle = bounceNudge;
+                        }
+                        level3PaddleBounceCount += 1;
+                    }
                     ball.vx = Math.sin(paddleAngle) * targetSpeed;
                     ball.vy = -Math.cos(paddleAngle) * targetSpeed;
                     ball.rotationDirection *= -1;
@@ -2208,6 +2401,25 @@ function ArkanoidCanvas({
                     ? state.balls.length <= 2
                     : state.score >= 50;
                 if (shouldSpawn) placeBomb();
+            }
+            if (!rupiahReward.active) {
+                if (level >= 2 && elapsedGameTime >= nextNoteSpawnAt) {
+                    placeRupiahReward('note');
+                    nextNoteSpawnAt =
+                        elapsedGameTime +
+                        NOTE_MIN_SPAWN_SECONDS +
+                        Math.random() * NOTE_SPAWN_VARIANCE_SECONDS;
+                    nextCoinSpawnAt = Math.max(
+                        nextCoinSpawnAt,
+                        elapsedGameTime + 8,
+                    );
+                } else if (elapsedGameTime >= nextCoinSpawnAt) {
+                    placeRupiahReward('coin');
+                    nextCoinSpawnAt =
+                        elapsedGameTime +
+                        COIN_MIN_SPAWN_SECONDS +
+                        Math.random() * COIN_SPAWN_VARIANCE_SECONDS;
+                }
             }
             if (level !== 3 && !powerUp.active) {
                 const shouldSpawnPowerUp = powerUp.hasSpawned
@@ -2585,22 +2797,34 @@ function CharacterAccessoryEditor({
     }
 
     function moveAccessory(
-        event: ReactPointerEvent<HTMLButtonElement>,
+        event: ReactPointerEvent<HTMLDivElement>,
         type: AccessoryType,
     ) {
         if (draggingAccessory.current !== type) return;
         const bounds = previewRef.current?.getBoundingClientRect();
         if (!bounds || bounds.width === 0 || bounds.height === 0) return;
 
-        const x = Math.max(
-            13,
-            Math.min(87, ((event.clientX - bounds.left) / bounds.width) * 100),
+        const x = Math.round(
+            Math.max(
+                13,
+                Math.min(
+                    87,
+                    ((event.clientX - bounds.left) / bounds.width) * 100,
+                ),
+            ),
         );
-        const y = Math.max(
-            13,
-            Math.min(87, ((event.clientY - bounds.top) / bounds.height) * 100),
+        const y = Math.round(
+            Math.max(
+                13,
+                Math.min(
+                    87,
+                    ((event.clientY - bounds.top) / bounds.height) * 100,
+                ),
+            ),
         );
-        updateAccessory(type, { x: Math.round(x), y: Math.round(y) });
+        const accessory = accessories.find((item) => item.type === type);
+        if (accessory?.x === x && accessory.y === y) return;
+        updateAccessory(type, { x, y });
     }
 
     return (
@@ -2620,11 +2844,26 @@ function CharacterAccessoryEditor({
                 <>
                     <p className="head-breaker-accessory-hint">
                         Seret aksesori pada wajah untuk mengatur posisinya.
+                        Tekan Simpan aksesori agar tetap tersimpan di karakter
+                        pilihanmu setelah refresh.
                     </p>
                     <div
                         ref={previewRef}
                         className="head-breaker-accessory-preview"
                         aria-label="Pratinjau karakter; seret aksesori untuk mengubah posisi"
+                        onPointerMove={(event) => {
+                            const type = draggingAccessory.current;
+                            if (type !== null) moveAccessory(event, type);
+                        }}
+                        onPointerUp={() => {
+                            draggingAccessory.current = null;
+                        }}
+                        onPointerCancel={() => {
+                            draggingAccessory.current = null;
+                        }}
+                        onLostPointerCapture={() => {
+                            draggingAccessory.current = null;
+                        }}
                     >
                         <img
                             className="head-breaker-accessory-face"
@@ -2651,18 +2890,15 @@ function CharacterAccessoryEditor({
                                         event.preventDefault();
                                         draggingAccessory.current =
                                             accessory.type;
-                                        event.currentTarget.setPointerCapture(
-                                            event.pointerId,
-                                        );
-                                    }}
-                                    onPointerMove={(event) =>
-                                        moveAccessory(event, accessory.type)
-                                    }
-                                    onPointerUp={() => {
-                                        draggingAccessory.current = null;
-                                    }}
-                                    onPointerCancel={() => {
-                                        draggingAccessory.current = null;
+                                        if (
+                                            previewRef.current &&
+                                            'setPointerCapture' in
+                                                previewRef.current
+                                        ) {
+                                            previewRef.current.setPointerCapture(
+                                                event.pointerId,
+                                            );
+                                        }
                                     }}
                                 >
                                     <img
@@ -3027,15 +3263,15 @@ function LeaderboardCard({
                                 <span className="head-breaker-rank">
                                     <span>
                                         {entry.rank <= 3
-                                            ? ['🥇', '🥈', '🥉'][
-                                                  entry.rank - 1
-                                              ]
+                                            ? ['🥇', '🥈', '🥉'][entry.rank - 1]
                                             : entry.rank}
                                     </span>
                                     {movement !== 0 && (
                                         <span
                                             className={`head-breaker-rank-movement ${
-                                                movement > 0 ? 'is-up' : 'is-down'
+                                                movement > 0
+                                                    ? 'is-up'
+                                                    : 'is-down'
                                             }`}
                                             role="img"
                                             aria-label={
@@ -3365,8 +3601,7 @@ function HeadBreakerCheatAdminCard({ enabled }: { enabled: boolean }) {
                             ? 'Cheat berhasil dinonaktifkan.'
                             : 'Cheat berhasil diaktifkan.',
                     ),
-                onError: () =>
-                    setMessage('Pengaturan cheat gagal disimpan.'),
+                onError: () => setMessage('Pengaturan cheat gagal disimpan.'),
                 onFinish: () => setSaving(false),
             },
         );
@@ -3383,9 +3618,7 @@ function HeadBreakerCheatAdminCard({ enabled }: { enabled: boolean }) {
                 </div>
                 <Gamepad2 size={19} />
             </div>
-            <p>
-                Saat aktif, tap kanvas 10 kali untuk mengubah panjang paddle.
-            </p>
+            <p>Saat aktif, tap kanvas 10 kali untuk mengubah panjang paddle.</p>
             <div className="head-breaker-cheat-control">
                 <strong>{enabled ? 'Aktif' : 'Nonaktif'}</strong>
                 <button
@@ -3602,6 +3835,9 @@ export default function HeadBreaker({
     const [levelTime, setLevelTime] = useState<number | null>(null);
     const [levelTransitionPending, setLevelTransitionPending] = useState(false);
     const [level3RetryPending, setLevel3RetryPending] = useState(false);
+    const [level3FallChoice, setLevel3FallChoice] = useState<number | null>(
+        null,
+    );
     const [levelComplete, setLevelComplete] = useState(false);
     const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
     const [rewardRevealSlot, setRewardRevealSlot] = useState<number | null>(
@@ -3691,10 +3927,6 @@ export default function HeadBreaker({
     useEffect(
         () => setCheatEnabled(initialCheatEnabled),
         [initialCheatEnabled],
-    );
-    useEffect(
-        () => setCharacterAccessories(initialAccessories),
-        [initialAccessories],
     );
     useEffect(() => setCharacters(initialCharacters), [initialCharacters]);
     useEffect(
@@ -3862,11 +4094,7 @@ export default function HeadBreaker({
         } else if (nextLevel === 3) {
             setLevelTime(LEVEL_3_DURATION_SECONDS);
         }
-        if (
-            auth.user?.role === 'peserta' &&
-            nextLevel >= 1 &&
-            nextLevel <= 3
-        ) {
+        if (auth.user?.role === 'peserta' && nextLevel >= 1 && nextLevel <= 3) {
             void recordLevelReached(nextLevel);
         }
     }
@@ -3875,6 +4103,7 @@ export default function HeadBreaker({
         if (gameAudioRef.current) {
             stopBackgroundMusic(gameAudioRef.current);
         }
+        setLevel3FallChoice(null);
         if (nextLevel === 3) {
             level3AttemptsUsedRef.current = Math.min(
                 level3AttemptsUsedRef.current + 1,
@@ -3987,7 +4216,7 @@ export default function HeadBreaker({
         }
     }
 
-    function handleLevelComplete() {
+    function handleLevelComplete(finalScore: number) {
         if (gameAudioRef.current) {
             stopBackgroundMusic(gameAudioRef.current);
         }
@@ -4006,7 +4235,8 @@ export default function HeadBreaker({
         if (!canManageCharacter) {
             void registerGameCompletion();
         }
-        saveScore(score);
+        setScore(finalScore);
+        saveScore(finalScore);
     }
 
     function claimReward(slot: number) {
@@ -4246,7 +4476,18 @@ export default function HeadBreaker({
         setAccessoryMessage('');
         router.post(
             '/head-breaker/karakter/aksesori',
-            { accessories: characterAccessories },
+            {
+                accessories: characterAccessories.map(
+                    ({ type, x, y, color, scale, rotation }) => ({
+                        type,
+                        x,
+                        y,
+                        color,
+                        scale,
+                        rotation,
+                    }),
+                ),
+            },
             {
                 preserveScroll: true,
                 onSuccess: () =>
@@ -4317,6 +4558,7 @@ export default function HeadBreaker({
             setLevelComplete(false);
             setLevelTransitionPending(false);
             setLevel3RetryPending(false);
+            setLevel3FallChoice(null);
             setGamePaused(false);
             setLevel(1);
             setLevelTime(null);
@@ -4334,23 +4576,18 @@ export default function HeadBreaker({
     ) {
         setGamePaused(false);
         if (level === 3) {
-            if (level3AttemptsUsedRef.current < LEVEL_3_ATTEMPTS_PER_GAME) {
-                if (gameAudioRef.current) {
-                    stopBackgroundMusic(gameAudioRef.current);
-                }
-                setLevel(2);
-                setLevelTime(null);
-                setLevelTransitionPending(true);
-                setLevel3RetryPending(true);
-                setLevelComplete(false);
-                setScore(LEVEL_3_RETRY_SCORE);
-                setScoreMessage('');
-                setScoreSaved(false);
-                setFinished(false);
-                setPlaying(false);
-                return;
+            if (gameAudioRef.current) {
+                stopBackgroundMusic(gameAudioRef.current);
             }
-            gameOver(finalScore);
+            setLevelComplete(false);
+            setLevelTransitionPending(false);
+            setLevel3RetryPending(false);
+            setLevel3FallChoice(finalScore);
+            setScore(finalScore);
+            setScoreMessage('');
+            setScoreSaved(false);
+            setFinished(false);
+            setPlaying(false);
             return;
         }
         if (level !== 2) {
@@ -4375,6 +4612,33 @@ export default function HeadBreaker({
         if (gameAudioRef.current) {
             stopBackgroundMusic(gameAudioRef.current);
         }
+    }
+
+    function stopLevel3Fall() {
+        if (level3FallChoice === null) return;
+        gameOver(level3FallChoice);
+    }
+
+    function continueLevel3Fall() {
+        if (level3FallChoice === null) return;
+
+        const finalScore = level3FallChoice;
+        setLevel3FallChoice(null);
+        if (level3AttemptsUsedRef.current < LEVEL_3_ATTEMPTS_PER_GAME) {
+            setLevel(2);
+            setLevelTime(null);
+            setLevelTransitionPending(true);
+            setLevel3RetryPending(true);
+            setLevelComplete(false);
+            setScore(LEVEL_3_RETRY_SCORE);
+            setScoreMessage('');
+            setScoreSaved(false);
+            setFinished(false);
+            setPlaying(false);
+            return;
+        }
+
+        gameOver(finalScore);
     }
 
     async function continueRescue() {
@@ -4630,8 +4894,9 @@ export default function HeadBreaker({
                         const previousRank = rankPositionsRef.current.get(
                             entry.playerKey,
                         );
-                        const previousMovement =
-                            rankMovementsRef.current.get(entry.playerKey);
+                        const previousMovement = rankMovementsRef.current.get(
+                            entry.playerKey,
+                        );
                         if (previousRank !== undefined) {
                             if (previousRank !== entry.rank) {
                                 nextMovements.set(
@@ -4687,6 +4952,7 @@ export default function HeadBreaker({
         setLevel(startLevel);
         setLevelTransitionPending(false);
         setLevel3RetryPending(false);
+        setLevel3FallChoice(null);
         setGamePaused(false);
         setLevelTime(startLevel === 3 ? LEVEL_3_DURATION_SECONDS : null);
         setScore(0);
@@ -5004,138 +5270,230 @@ export default function HeadBreaker({
                                 {!playing && (
                                     <div className="head-breaker-overlay">
                                         <div className="head-breaker-overlay-card">
-                                            <span className="head-breaker-overlay-icon">
-                                                {finished ? '😵' : '🤣'}
-                                            </span>
-                                            <h2>
-                                                {levelTransitionPending
-                                                    ? level3RetryPending
-                                                        ? 'Kesempatan terakhir!'
-                                                        : `Level ${level} siap!`
-                                                    : levelComplete
-                                                      ? 'Level 3 selesai!'
-                                                      : finished
-                                                        ? 'Kepalanya jatuh!'
-                                                        : 'Siap main?'}
-                                            </h2>
-                                            <p>
-                                                {levelTransitionPending
-                                                    ? level3RetryPending
-                                                        ? `Pemain gagal di Level 3. Ulangi dari Level 2 dengan skor ${LEVEL_3_RETRY_SCORE}; ini percobaan Level 3 terakhir.`
-                                                        : `Kepala berhasil masuk ke lubang. Baca petunjuk Level ${level}, lalu mulai saat siap.`
-                                                    : levelComplete
-                                                      ? `Semua 3 kepala berhasil masuk lubang. Skor kamu ${score}!`
-                                                      : finished
-                                                        ? `Skor kamu ${score}. Coba bertahan lebih lama!`
-                                                        : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
-                                            </p>
-                                            {!finished && (
-                                                <div className="head-breaker-prestart-guide">
-                                                    <strong>
-                                                        Petunjuk Level{' '}
-                                                        {guideLevel}
-                                                    </strong>
-                                                    {guideLevel === 1 ? (
-                                                        <ul>
-                                                            <li>
-                                                                Kumpulkan 1.000
-                                                                poin, lalu
-                                                                masukkan bola
-                                                                kepala asli ke
-                                                                lubang.
-                                                            </li>
-                                                            <li>
-                                                                <b>💣 Bom:</b>{' '}
-                                                                Kalau kena,
-                                                                kepala
-                                                                teman-temanmu
-                                                                bakal muncul.
-                                                            </li>
-                                                            <li>
-                                                                <b>
-                                                                    🔍 Kaca
-                                                                    pembesar:
-                                                                </b>{' '}
-                                                                Kepala membesar
-                                                                10 detik.
-                                                            </li>
-                                                            <li>
-                                                                <b>🧪 Serum:</b>{' '}
-                                                                Kepala mengecil
-                                                                10 detik.
-                                                            </li>
-                                                        </ul>
-                                                    ) : guideLevel === 2 ? (
-                                                        <ul>
-                                                            <li>
-                                                                Habiskan semua
-                                                                kayu, lalu
-                                                                masukkan bola
-                                                                kepala asli ke
-                                                                lubang.
-                                                            </li>
-                                                            <li>
-                                                                Jika kepala
-                                                                jatuh, jawab
-                                                                pertanyaan
-                                                                penyelamat dalam
-                                                                10 detik untuk
-                                                                lanjut dengan
-                                                                penalti 50 poin.
-                                                                Maksimal 2
-                                                                kesempatan per
-                                                                permainan.
-                                                            </li>
-                                                        </ul>
-                                                    ) : (
-                                                        <ul>
-                                                            <li>
-                                                                Pilih 2 temanmu
-                                                                dan pertahankan
-                                                                ketiga kepala
-                                                                selama 3 menit.
-                                                                Setelah itu,
-                                                                masukkan semua
-                                                                kepala ke lubang
-                                                                di sudut atau
-                                                                tengah arena.
-                                                            </li>
-                                                            <li>
-                                                                Ambil item ⚡
-                                                                untuk membuat
-                                                                kepala yang
-                                                                menyentuhnya
-                                                                bergerak 2×
-                                                                selama 5 detik.
-                                                            </li>
-                                                        </ul>
+                                            {level3FallChoice !== null ? (
+                                                <>
+                                                    <span className="head-breaker-overlay-icon">
+                                                        😵
+                                                    </span>
+                                                    <h2>
+                                                        Kepala jatuh di Level 3!
+                                                    </h2>
+                                                    <p>
+                                                        Skor kamu saat ini{' '}
+                                                        <strong>
+                                                            {level3FallChoice}
+                                                        </strong>
+                                                        . Ingin berhenti atau
+                                                        lanjut?
+                                                    </p>
+                                                    <div className="head-breaker-rescue-actions">
+                                                        <button
+                                                            className="head-breaker-primary"
+                                                            type="button"
+                                                            onClick={
+                                                                continueLevel3Fall
+                                                            }
+                                                        >
+                                                            {level3AttemptsUsedRef.current <
+                                                            LEVEL_3_ATTEMPTS_PER_GAME
+                                                                ? 'Lanjut kesempatan'
+                                                                : 'Selesai'}
+                                                        </button>
+                                                        <button
+                                                            className="head-breaker-secondary"
+                                                            type="button"
+                                                            onClick={
+                                                                stopLevel3Fall
+                                                            }
+                                                        >
+                                                            Berhenti dengan poin
+                                                            ini
+                                                        </button>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <span className="head-breaker-overlay-icon">
+                                                        {finished ? '😵' : '🤣'}
+                                                    </span>
+                                                    <h2>
+                                                        {levelTransitionPending
+                                                            ? level3RetryPending
+                                                                ? 'Kesempatan terakhir!'
+                                                                : `Level ${level} siap!`
+                                                            : levelComplete
+                                                              ? 'Level 3 selesai!'
+                                                              : finished
+                                                                ? 'Kepalanya jatuh!'
+                                                                : 'Siap main?'}
+                                                    </h2>
+                                                    <p>
+                                                        {levelTransitionPending
+                                                            ? level3RetryPending
+                                                                ? `Pemain gagal di Level 3. Ulangi dari Level 2 dengan skor ${LEVEL_3_RETRY_SCORE}; ini percobaan Level 3 terakhir.`
+                                                                : `Kepala berhasil masuk ke lubang. Baca petunjuk Level ${level}, lalu mulai saat siap.`
+                                                            : levelComplete
+                                                              ? `Semua 3 kepala berhasil masuk lubang. Skor kamu ${score}!`
+                                                              : finished
+                                                                ? `Skor kamu ${score}. Coba bertahan lebih lama!`
+                                                                : 'Tahan kepala tetap di udara dan kumpulkan skor.'}
+                                                    </p>
+                                                    {!finished && (
+                                                        <div className="head-breaker-prestart-guide">
+                                                            <strong>
+                                                                Petunjuk Level{' '}
+                                                                {guideLevel}
+                                                            </strong>
+                                                            {guideLevel ===
+                                                            1 ? (
+                                                                <ul>
+                                                                    <li>
+                                                                        Kumpulkan
+                                                                        1.000
+                                                                        poin,
+                                                                        lalu
+                                                                        masukkan
+                                                                        bola
+                                                                        kepala
+                                                                        asli ke
+                                                                        lubang.
+                                                                    </li>
+                                                                    <li>
+                                                                        <b>
+                                                                            💣
+                                                                            Bom:
+                                                                        </b>{' '}
+                                                                        Kalau
+                                                                        kena,
+                                                                        kepala
+                                                                        teman-temanmu
+                                                                        bakal
+                                                                        muncul.
+                                                                    </li>
+                                                                    <li>
+                                                                        <b>
+                                                                            🔍
+                                                                            Kaca
+                                                                            pembesar:
+                                                                        </b>{' '}
+                                                                        Kepala
+                                                                        membesar
+                                                                        10
+                                                                        detik.
+                                                                    </li>
+                                                                    <li>
+                                                                        <b>
+                                                                            🧪
+                                                                            Serum:
+                                                                        </b>{' '}
+                                                                        Kepala
+                                                                        mengecil
+                                                                        10
+                                                                        detik.
+                                                                    </li>
+                                                                </ul>
+                                                            ) : guideLevel ===
+                                                              2 ? (
+                                                                <ul>
+                                                                    <li>
+                                                                        Habiskan
+                                                                        semua
+                                                                        kayu,
+                                                                        lalu
+                                                                        masukkan
+                                                                        bola
+                                                                        kepala
+                                                                        asli ke
+                                                                        lubang.
+                                                                    </li>
+                                                                    <li>
+                                                                        Jika
+                                                                        kepala
+                                                                        jatuh,
+                                                                        jawab
+                                                                        pertanyaan
+                                                                        penyelamat
+                                                                        dalam 10
+                                                                        detik
+                                                                        untuk
+                                                                        lanjut
+                                                                        dengan
+                                                                        penalti
+                                                                        50 poin.
+                                                                        Maksimal
+                                                                        2
+                                                                        kesempatan
+                                                                        per
+                                                                        permainan.
+                                                                    </li>
+                                                                </ul>
+                                                            ) : (
+                                                                <ul>
+                                                                    <li>
+                                                                        Pilih 2
+                                                                        temanmu
+                                                                        dan
+                                                                        pertahankan
+                                                                        ketiga
+                                                                        kepala
+                                                                        selama 3
+                                                                        menit.
+                                                                        Setelah
+                                                                        itu,
+                                                                        masukkan
+                                                                        semua
+                                                                        kepala
+                                                                        ke
+                                                                        lubang
+                                                                        di sudut
+                                                                        atau
+                                                                        tengah
+                                                                        arena.
+                                                                    </li>
+                                                                    <li>
+                                                                        Ambil
+                                                                        item ⚡
+                                                                        untuk
+                                                                        membuat
+                                                                        kepala
+                                                                        yang
+                                                                        menyentuhnya
+                                                                        bergerak
+                                                                        2×
+                                                                        selama 5
+                                                                        detik.
+                                                                    </li>
+                                                                </ul>
+                                                            )}
+                                                        </div>
                                                     )}
-                                                </div>
+                                                    <button
+                                                        className="head-breaker-primary"
+                                                        type="button"
+                                                        onClick={
+                                                            levelTransitionPending
+                                                                ? continueToNextLevel
+                                                                : startGame
+                                                        }
+                                                        disabled={
+                                                            savingScore ||
+                                                            (finished &&
+                                                                !scoreSaved &&
+                                                                scoreMessage !==
+                                                                    '')
+                                                        }
+                                                    >
+                                                        <RotateCcw size={17} />
+                                                        {finished
+                                                            ? 'Main lagi'
+                                                            : levelTransitionPending
+                                                              ? level3RetryPending
+                                                                  ? 'Ulangi dari Level 2'
+                                                                  : `Mulai Level ${level}`
+                                                              : 'Mulai main'}
+                                                    </button>
+                                                </>
                                             )}
-                                            <button
-                                                className="head-breaker-primary"
-                                                type="button"
-                                                onClick={
-                                                    levelTransitionPending
-                                                        ? continueToNextLevel
-                                                        : startGame
-                                                }
-                                                disabled={
-                                                    savingScore ||
-                                                    (finished &&
-                                                        !scoreSaved &&
-                                                        scoreMessage !== '')
-                                                }
-                                            >
-                                                <RotateCcw size={17} />
-                                                {finished
-                                                    ? 'Main lagi'
-                                                    : levelTransitionPending
-                                                      ? level3RetryPending
-                                                          ? 'Ulangi dari Level 2'
-                                                          : `Mulai Level ${level}`
-                                                      : 'Mulai main'}
-                                            </button>
                                         </div>
                                     </div>
                                 )}
@@ -5416,10 +5774,13 @@ export default function HeadBreaker({
                     {(rewardClaim || rewardWinnerPosition !== null) && (
                         <div className="head-breaker-reward-grid">
                             {rewardOptions.map((option, index) => {
-                                const revealed =
-                                    rewardRevealSlot === option.slot;
+                                const revealedSlot =
+                                    rewardRevealSlot ??
+                                    rewardClaim?.slot ??
+                                    null;
+                                const revealed = revealedSlot === option.slot;
                                 const hasChosen =
-                                    rewardRevealSlot !== null ||
+                                    revealedSlot !== null ||
                                     rewardClaim !== null;
 
                                 return (

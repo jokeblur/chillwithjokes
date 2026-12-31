@@ -735,6 +735,10 @@ class HeadBreakerTest extends TestCase
             'role' => 'peserta',
             'is_approved' => true,
         ]);
+        $viewer = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
         $admin = User::factory()->create([
             'role' => 'admin',
             'is_approved' => true,
@@ -797,6 +801,11 @@ class HeadBreakerTest extends TestCase
             'user_id' => $player->id,
             'character_id' => 2,
         ]);
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [
+                ['type' => 'crown', 'x' => 50, 'y' => 20, 'color' => '#f4b942', 'scale' => 125, 'rotation' => 10],
+            ],
+        ])->assertRedirect(route('head-breaker.index'));
         $this->get(route('head-breaker.index'))
             ->assertInertia(fn (Assert $page) => $page
                 ->where('selectedCharacterId', 2)
@@ -804,7 +813,25 @@ class HeadBreakerTest extends TestCase
                     'character' => 2,
                     'v' => strtotime(DB::table('head_breaker_characters')->where('id', 2)->value('updated_at')),
                 ]))
+                ->where('accessories.0.type', 'crown')
+                ->where('accessories.0.scale', 125)
                 ->etc());
+        $this->post(route('head-breaker.score'), ['score' => 100])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->actingAs($viewer)
+            ->getJson(route('head-breaker.leaderboard'))
+            ->assertOk()
+            ->assertJsonPath('leaderboard.0.headImageUrl', route('head-breaker.character-image', [
+                'character' => 2,
+                'v' => strtotime(DB::table('head_breaker_characters')->where('id', 2)->value('updated_at')),
+            ]))
+            ->assertJsonPath('leaderboard.0.accessories.0.type', 'crown')
+            ->assertJsonPath('leaderboard.0.accessories.0.scale', 125);
+        $this->assertDatabaseHas('head_breaker_players', [
+            'user_id' => $player->id,
+            'character_id' => 2,
+            'best_score' => 100,
+        ]);
     }
 
     public function test_players_can_save_colored_positioned_accessories_for_their_character(): void
