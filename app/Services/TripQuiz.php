@@ -240,6 +240,16 @@ class TripQuiz
                 ->orderBy('position');
 
             $assignments = $query()->get();
+            $ownQuestionAssignments = $assignments->filter(
+                fn (TripQuizUserDailyQuestion $assignment): bool => $assignment->question?->submitted_by_user_id === $user->id,
+            );
+            if ($ownQuestionAssignments->isNotEmpty()) {
+                TripQuizUserDailyQuestion::query()
+                    ->whereIn('id', $ownQuestionAssignments->modelKeys())
+                    ->delete();
+                $assignments = $query()->get();
+            }
+
             if ($assignments->count() === self::DAILY_QUESTION_COUNT) {
                 return $assignments;
             }
@@ -281,6 +291,7 @@ class TripQuiz
             if ($missingPositions !== []) {
                 $questionIds = $this->selectDailyQuestionIds(
                     $trip,
+                    $user,
                     $usedQuestionIds,
                     count($missingPositions),
                 );
@@ -307,12 +318,13 @@ class TripQuiz
      * @param  list<int>  $usedQuestionIds
      * @return list<int>
      */
-    private function selectDailyQuestionIds(Trip $trip, array $usedQuestionIds, int $count): array
+    private function selectDailyQuestionIds(Trip $trip, User $user, array $usedQuestionIds, int $count): array
     {
         $participantIds = TripQuizQuestion::query()
             ->where('trip_id', $trip->id)
             ->where('is_active', true)
             ->whereNotNull('submitted_by_user_id')
+            ->where('submitted_by_user_id', '!=', $user->id)
             ->whereNotIn('id', $usedQuestionIds)
             ->inRandomOrder()
             ->limit($count)

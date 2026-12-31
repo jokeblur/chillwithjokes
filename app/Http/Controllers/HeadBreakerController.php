@@ -264,7 +264,20 @@ class HeadBreakerController extends Controller
     {
         $user = $this->user($request);
         abort_unless($user->role === 'peserta', 403);
-        $this->markLevelThreeReached($user);
+        $this->markLevelReached($user, 3);
+
+        return response()->json(['recorded' => true])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    public function recordLevelReached(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'level' => ['required', 'integer', 'between:2,3'],
+        ]);
+        $user = $this->user($request);
+        abort_unless($user->role === 'peserta', 403);
+        $this->markLevelReached($user, (int) $data['level']);
 
         return response()->json(['recorded' => true])
             ->header('Cache-Control', 'no-store');
@@ -274,7 +287,7 @@ class HeadBreakerController extends Controller
     {
         $user = $this->user($request);
         abort_unless($user->role === 'peserta', 403);
-        $this->markLevelThreeReached($user);
+        $this->markLevelReached($user, 3);
 
         $completion = DB::transaction(function () use ($user): array {
             $lock = DB::table('head_breaker_reward_options')
@@ -711,7 +724,7 @@ class HeadBreakerController extends Controller
 
     /**
      * @param  array<int, array{id: int, name: string, imageUrl: string}>  $customAccessoryLookup
-     * @return list<array{rank: int, name: string, score: int, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
+     * @return list<array{rank: int, name: string, score: int, highestLevel: int, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
      */
     private function leaderboard(array $customAccessoryLookup): array
     {
@@ -736,6 +749,7 @@ class HeadBreakerController extends Controller
                 'users.id as user_id',
                 'users.name',
                 'players.best_score',
+                'players.highest_level',
                 'players.character_id',
                 'players.accessories',
                 'players.reached_level_three_at',
@@ -767,6 +781,9 @@ class HeadBreakerController extends Controller
                     'rank' => $index + 1,
                     'name' => (string) $player->name,
                     'score' => (int) $player->best_score,
+                    'highestLevel' => $player->completed_level_three_id !== null
+                        ? 3
+                        : (int) $player->highest_level,
                     'badgeStars' => $badge['stars'],
                     'badgeName' => $badge['name'],
                     'headImageUrl' => $characterId === null
@@ -922,22 +939,32 @@ class HeadBreakerController extends Controller
         return $lookup;
     }
 
-    private function markLevelThreeReached(User $user): void
+    private function markLevelReached(User $user, int $level): void
     {
         $now = now();
         DB::table('head_breaker_players')->insertOrIgnore([
             'user_id' => $user->id,
             'best_score' => 0,
+            'highest_level' => 1,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
         DB::table('head_breaker_players')
             ->where('user_id', $user->id)
-            ->whereNull('reached_level_three_at')
+            ->where('highest_level', '<', $level)
             ->update([
-                'reached_level_three_at' => $now,
+                'highest_level' => $level,
                 'updated_at' => $now,
             ]);
+        if ($level === 3) {
+            DB::table('head_breaker_players')
+                ->where('user_id', $user->id)
+                ->whereNull('reached_level_three_at')
+                ->update([
+                    'reached_level_three_at' => $now,
+                    'updated_at' => $now,
+                ]);
+        }
     }
 
     /**

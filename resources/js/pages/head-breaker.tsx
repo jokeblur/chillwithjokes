@@ -43,6 +43,7 @@ type LeaderboardEntry = {
     rank: number;
     name: string;
     score: number;
+    highestLevel: number;
     badgeStars: number;
     badgeName: string;
     headImageUrl: string | null;
@@ -273,6 +274,7 @@ function accessorySvgDataUrl(accessory: CharacterAccessory): string {
 
 const GAME_WIDTH = 900;
 const GAME_HEIGHT = 500;
+const PADDLE_CHEAT_TAP_COUNT = 10;
 const MAX_CHARACTER_ACCESSORIES = 4;
 const POINTS_PER_DIFFICULTY_LEVEL = 50;
 const POINTS_PER_PADDLE_SHRINK = 200;
@@ -321,6 +323,11 @@ function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
                 typeof entry.name === 'string' &&
                 'score' in entry &&
                 typeof entry.score === 'number' &&
+                'highestLevel' in entry &&
+                typeof entry.highestLevel === 'number' &&
+                Number.isInteger(entry.highestLevel) &&
+                entry.highestLevel >= 1 &&
+                entry.highestLevel <= 3 &&
                 'badgeStars' in entry &&
                 typeof entry.badgeStars === 'number' &&
                 Number.isInteger(entry.badgeStars) &&
@@ -770,6 +777,8 @@ function ArkanoidCanvas({
         let gameHeight = bounds.height || GAME_HEIGHT;
         let ballRadius = Math.max(20, Math.min(28, gameWidth * 0.031));
         let paddleWidth = getPaddleWidth(gameWidth, initialScore);
+        let paddleCheatTapCount = 0;
+        let paddleFullWidthCheat = false;
         let paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
         let paddleY =
             gameHeight - paddleHeight - Math.max(48, gameHeight * 0.12);
@@ -1176,7 +1185,9 @@ function ArkanoidCanvas({
             });
             ballRadius = Math.max(20, Math.min(28, gameWidth * 0.031));
             levelHole.radius = ballRadius;
-            paddleWidth = getPaddleWidth(gameWidth, state.score);
+            paddleWidth = paddleFullWidthCheat
+                ? gameWidth
+                : getPaddleWidth(gameWidth, state.score);
             paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
             paddleY =
                 gameHeight - paddleHeight - Math.max(48, gameHeight * 0.12);
@@ -1272,6 +1283,35 @@ function ArkanoidCanvas({
                 onLevelTimeChangeRef.current(LEVEL_3_DURATION_SECONDS);
             }
             previousTime = null;
+        }
+
+        function handleCanvasPointerDown(event: PointerEvent) {
+            if (!pausedRef.current) {
+                paddleCheatTapCount += 1;
+                if (paddleCheatTapCount >= PADDLE_CHEAT_TAP_COUNT) {
+                    paddleCheatTapCount = 0;
+                    paddleFullWidthCheat = !paddleFullWidthCheat;
+                    paddleWidth = paddleFullWidthCheat
+                        ? gameWidth
+                        : getPaddleWidth(gameWidth, state.score);
+                    state.paddleX = Math.max(
+                        paddleWidth / 2,
+                        Math.min(
+                            gameWidth - paddleWidth / 2,
+                            state.paddleX,
+                        ),
+                    );
+                    state.paddleTargetX = Math.max(
+                        paddleWidth / 2,
+                        Math.min(
+                            gameWidth - paddleWidth / 2,
+                            state.paddleTargetX,
+                        ),
+                    );
+                }
+            }
+
+            launchAttachedBall(event);
         }
 
         function keyDown(event: KeyboardEvent) {
@@ -2019,7 +2059,9 @@ function ArkanoidCanvas({
                     ball.vy = -Math.cos(paddleAngle) * targetSpeed;
                     ball.rotationDirection *= -1;
                     state.score += 10;
-                    paddleWidth = getPaddleWidth(gameWidth, state.score);
+                    paddleWidth = paddleFullWidthCheat
+                        ? gameWidth
+                        : getPaddleWidth(gameWidth, state.score);
                     onPaddleBounceRef.current();
                     state.paddleX = Math.max(
                         paddleWidth / 2,
@@ -2053,7 +2095,9 @@ function ArkanoidCanvas({
                     onHeadFellRef.current(state.score, (rescueScore) => {
                         const radius = getBallRadius(state.balls[0]);
                         state.score = rescueScore;
-                        paddleWidth = getPaddleWidth(gameWidth, rescueScore);
+                        paddleWidth = paddleFullWidthCheat
+                            ? gameWidth
+                            : getPaddleWidth(gameWidth, rescueScore);
                         state.paddleX = Math.max(
                             paddleWidth / 2,
                             Math.min(
@@ -2124,7 +2168,7 @@ function ArkanoidCanvas({
             animationFrame = window.requestAnimationFrame(frame);
         }
 
-        gameCanvas.addEventListener('pointerdown', launchAttachedBall);
+        gameCanvas.addEventListener('pointerdown', handleCanvasPointerDown);
         gameCanvas.addEventListener('pointermove', movePaddle);
         window.addEventListener('keydown', keyDown);
         window.addEventListener('keyup', keyUp);
@@ -2135,7 +2179,10 @@ function ArkanoidCanvas({
         animationFrame = window.requestAnimationFrame(frame);
 
         return () => {
-            gameCanvas.removeEventListener('pointerdown', launchAttachedBall);
+            gameCanvas.removeEventListener(
+                'pointerdown',
+                handleCanvasPointerDown,
+            );
             gameCanvas.removeEventListener('pointermove', movePaddle);
             window.removeEventListener('keydown', keyDown);
             window.removeEventListener('keyup', keyUp);
@@ -2926,6 +2973,13 @@ function LeaderboardCard({
                                     </span>
                                     <span>{entry.badgeName}</span>
                                 </span>
+                                <span className="head-breaker-player-level">
+                                    {entry.highestLevel >= 3
+                                        ? 'pernah mencoba level 3'
+                                        : entry.highestLevel === 2
+                                          ? 'hanya sampai level 2'
+                                          : 'hanya di level 1 kemampuanku'}
+                                </span>
                             </span>
                             <strong>{entry.score}</strong>
                         </li>
@@ -3383,7 +3437,7 @@ export default function HeadBreaker({
     const rescueScoreRef = useRef(0);
     const rescueChancesUsedRef = useRef(0);
     const level3AttemptsUsedRef = useRef(0);
-    const levelThreeTrackingRef = useRef(false);
+    const levelTrackingRef = useRef(1);
     const resumeGameRef = useRef<((score: number) => void) | null>(null);
     const rescueExpiredRef = useRef(false);
     const [pendingHead, setPendingHead] = useState<File | null>(null);
@@ -3392,7 +3446,7 @@ export default function HeadBreaker({
     const [uploadingPhoto, setUploadingPhoto] = useState(false);
     const [photoMessage, setPhotoMessage] = useState('');
     const [leaderboardError, setLeaderboardError] = useState('');
-    const [levelThreeTrackingError, setLevelThreeTrackingError] = useState('');
+    const [levelTrackingError, setLevelTrackingError] = useState('');
     const [characterImageUrl, setCharacterImageUrl] = useState(headImageUrl);
     const [characterAccessories, setCharacterAccessories] =
         useState(initialAccessories);
@@ -3553,10 +3607,11 @@ export default function HeadBreaker({
         if (soundEnabledRef.current && audio) playBallBounce(audio);
     }
 
-    async function recordLevelThreeReached() {
-        if (levelThreeTrackingRef.current) return;
+    async function recordLevelReached(nextLevel: number) {
+        if (levelTrackingRef.current >= nextLevel) return;
 
-        levelThreeTrackingRef.current = true;
+        const previousLevel = levelTrackingRef.current;
+        levelTrackingRef.current = nextLevel;
         try {
             const csrfToken = document.querySelector<HTMLMetaElement>(
                 'meta[name="csrf-token"]',
@@ -3565,23 +3620,27 @@ export default function HeadBreaker({
                 throw new Error('Token keamanan tidak ditemukan.');
             }
 
-            const response = await fetch('/head-breaker/level-3/dicapai', {
+            const response = await fetch('/head-breaker/level/dicapai', {
                 method: 'POST',
                 headers: {
                     Accept: 'application/json',
+                    'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': csrfToken,
                 },
+                body: JSON.stringify({ level: nextLevel }),
             });
             if (!response.ok) {
                 throw new Error(`Permintaan gagal (${response.status}).`);
             }
 
-            setLevelThreeTrackingError('');
+            setLevelTrackingError('');
         } catch (error) {
-            console.error('Gagal menyimpan riwayat level 3:', error);
-            levelThreeTrackingRef.current = false;
-            setLevelThreeTrackingError(
-                'Riwayat pencapaian level 3 belum tersimpan. Coba lagi saat bermain.',
+            console.error('Gagal menyimpan level tertinggi:', error);
+            if (levelTrackingRef.current === nextLevel) {
+                levelTrackingRef.current = previousLevel;
+            }
+            setLevelTrackingError(
+                'Riwayat level tertinggi belum tersimpan. Coba lagi saat bermain.',
             );
         }
     }
@@ -3594,7 +3653,12 @@ export default function HeadBreaker({
             setLevelTime(null);
         } else if (nextLevel === 3) {
             setLevelTime(LEVEL_3_DURATION_SECONDS);
-            void recordLevelThreeReached();
+        }
+        if (
+            auth.user?.role === 'peserta' &&
+            (nextLevel === 2 || nextLevel === 3)
+        ) {
+            void recordLevelReached(nextLevel);
         }
     }
 
@@ -4956,12 +5020,12 @@ export default function HeadBreaker({
                                     {scoreMessage}
                                 </p>
                             )}
-                            {levelThreeTrackingError && (
+                            {levelTrackingError && (
                                 <p
                                     className="head-breaker-message"
                                     role="alert"
                                 >
-                                    {levelThreeTrackingError}
+                                    {levelTrackingError}
                                 </p>
                             )}
                             {finished &&

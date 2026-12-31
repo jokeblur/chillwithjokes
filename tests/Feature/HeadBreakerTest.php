@@ -276,7 +276,7 @@ class HeadBreakerTest extends TestCase
             ->value('ranked_first_at'));
     }
 
-    public function test_participants_can_record_reaching_level_three_once(): void
+    public function test_participants_can_record_their_highest_level(): void
     {
         $participant = User::factory()->create([
             'role' => 'peserta',
@@ -284,7 +284,16 @@ class HeadBreakerTest extends TestCase
         ]);
 
         $this->actingAs($participant)
-            ->postJson(route('head-breaker.level-three.reached'))
+            ->postJson(route('head-breaker.level.reached'), ['level' => 2])
+            ->assertOk()
+            ->assertJsonPath('recorded', true);
+        $this->assertDatabaseHas('head_breaker_players', [
+            'user_id' => $participant->id,
+            'highest_level' => 2,
+            'reached_level_three_at' => null,
+        ]);
+
+        $this->postJson(route('head-breaker.level.reached'), ['level' => 3])
             ->assertOk()
             ->assertJsonPath('recorded', true);
         $firstReachedAt = DB::table('head_breaker_players')
@@ -292,7 +301,10 @@ class HeadBreakerTest extends TestCase
             ->value('reached_level_three_at');
 
         $this->travel(1)->seconds();
-        $this->postJson(route('head-breaker.level-three.reached'))->assertOk();
+        $this->postJson(route('head-breaker.level.reached'), ['level' => 2])
+            ->assertOk();
+        $this->postJson(route('head-breaker.level-three.reached'))
+            ->assertOk();
 
         $this->assertSame(
             $firstReachedAt,
@@ -300,27 +312,34 @@ class HeadBreakerTest extends TestCase
                 ->where('user_id', $participant->id)
                 ->value('reached_level_three_at'),
         );
+        $this->assertDatabaseHas('head_breaker_players', [
+            'user_id' => $participant->id,
+            'highest_level' => 3,
+        ]);
 
         $admin = User::factory()->create([
             'role' => 'admin',
             'is_approved' => true,
         ]);
         $this->actingAs($admin)
-            ->postJson(route('head-breaker.level-three.reached'))
+            ->postJson(route('head-breaker.level.reached'), ['level' => 3])
             ->assertForbidden();
+        $this->actingAs($participant)
+            ->postJson(route('head-breaker.level.reached'), ['level' => 4])
+            ->assertUnprocessable();
     }
 
     public function test_leaderboard_badges_follow_score_and_game_milestone_priorities(): void
     {
         $now = now();
         $players = [
-            ['name' => 'Immortal', 'score' => 1600, 'reached' => null, 'ranked' => null, 'completed' => true],
-            ['name' => 'Legend', 'score' => 1500, 'reached' => null, 'ranked' => $now, 'completed' => false],
-            ['name' => 'Pro', 'score' => 1401, 'reached' => null, 'ranked' => null, 'completed' => false],
-            ['name' => 'CupuExact', 'score' => 1400, 'reached' => $now, 'ranked' => null, 'completed' => false],
-            ['name' => 'CupuHigh', 'score' => 1399, 'reached' => $now, 'ranked' => $now, 'completed' => false],
-            ['name' => 'CupuLow', 'score' => 500, 'reached' => null, 'ranked' => null, 'completed' => false],
-            ['name' => 'Nubie', 'score' => 499, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'Immortal', 'score' => 1600, 'level' => 3, 'reached' => null, 'ranked' => null, 'completed' => true],
+            ['name' => 'Legend', 'score' => 1500, 'level' => 2, 'reached' => null, 'ranked' => $now, 'completed' => false],
+            ['name' => 'Pro', 'score' => 1401, 'level' => 3, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuExact', 'score' => 1400, 'level' => 1, 'reached' => $now, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuHigh', 'score' => 1399, 'level' => 2, 'reached' => $now, 'ranked' => $now, 'completed' => false],
+            ['name' => 'CupuLow', 'score' => 500, 'level' => 1, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'Nubie', 'score' => 499, 'level' => 1, 'reached' => null, 'ranked' => null, 'completed' => false],
         ];
 
         foreach ($players as $playerData) {
@@ -332,6 +351,7 @@ class HeadBreakerTest extends TestCase
             DB::table('head_breaker_players')->insert([
                 'user_id' => $player->id,
                 'best_score' => $playerData['score'],
+                'highest_level' => $playerData['level'],
                 'reached_level_three_at' => $playerData['reached'],
                 'ranked_first_at' => $playerData['ranked'],
                 'created_at' => $now,
@@ -351,8 +371,10 @@ class HeadBreakerTest extends TestCase
             ->assertOk()
             ->assertJsonPath('leaderboard.0.badgeStars', 5)
             ->assertJsonPath('leaderboard.0.badgeName', 'IMMORTAL PLAYER')
+            ->assertJsonPath('leaderboard.0.highestLevel', 3)
             ->assertJsonPath('leaderboard.1.badgeStars', 4)
             ->assertJsonPath('leaderboard.1.badgeName', 'LEGEND')
+            ->assertJsonPath('leaderboard.1.highestLevel', 2)
             ->assertJsonPath('leaderboard.2.badgeStars', 3)
             ->assertJsonPath('leaderboard.2.badgeName', 'PRO PLAYER')
             ->assertJsonPath('leaderboard.3.badgeStars', 2)

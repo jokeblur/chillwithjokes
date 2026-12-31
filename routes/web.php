@@ -82,6 +82,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         ->middleware('throttle:5,1')->name('head-breaker.complete');
     Route::post('head-breaker/level-3/dicapai', [HeadBreakerController::class, 'recordLevelThreeReached'])
         ->middleware(['role:peserta', 'throttle:10,1'])->name('head-breaker.level-three.reached');
+    Route::post('head-breaker/level/dicapai', [HeadBreakerController::class, 'recordLevelReached'])
+        ->middleware(['role:peserta', 'throttle:10,1'])->name('head-breaker.level.reached');
     Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'rescueQuestion'])
         ->middleware('throttle:10,1')->name('head-breaker.rescue-question');
     Route::post('head-breaker/pertanyaan-penyelamat/jawab', [HeadBreakerController::class, 'answerRescueQuestion'])

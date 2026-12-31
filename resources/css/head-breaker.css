@@ -1212,6 +1212,14 @@
     white-space: nowrap;
 }
 
+.head-breaker-player-level {
+    color: #91988a;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1;
+}
+
 .head-breaker-leaderboard li strong {
     color: #315d46;
     font-size: 12px;

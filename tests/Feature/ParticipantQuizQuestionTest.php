@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Trip;
 use App\Models\TripQuizQuestion;
+use App\Models\TripQuizUserDailyQuestion;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\TripSeeder;
@@ -152,11 +153,35 @@ class ParticipantQuizQuestionTest extends TestCase
             ->getJson(route('quiz.state'))
             ->assertOk()
             ->assertJsonPath('ready', true)
-            ->assertJsonPath('totalQuestions', 14)
-            ->assertJsonPath('question.id', $submissions[0]->id);
+            ->assertJsonPath('totalQuestions', 14);
+        $this->assertSame(
+            0,
+            DB::table('trip_quiz_user_daily_questions')
+                ->join(
+                    'trip_quiz_questions',
+                    'trip_quiz_questions.id',
+                    '=',
+                    'trip_quiz_user_daily_questions.question_id',
+                )
+                ->where('trip_quiz_user_daily_questions.user_id', $participant->id)
+                ->where('trip_quiz_user_daily_questions.quiz_date', '2027-01-01')
+                ->where('trip_quiz_questions.submitted_by_user_id', $participant->id)
+                ->count(),
+        );
+
+        $responder = User::factory()->create(['role' => 'peserta']);
+        $questionId = $this->actingAs($responder)
+            ->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('ready', true)
+            ->json('question.id');
+        $this->assertSame(
+            $participant->id,
+            TripQuizQuestion::query()->findOrFail($questionId)->submitted_by_user_id,
+        );
 
         $this->postJson(route('quiz.answer'), [
-            'question_id' => $submissions[0]->id,
+            'question_id' => $questionId,
             'answer' => 'jawaban keliru',
         ])
             ->assertOk()
@@ -276,7 +301,40 @@ class ParticipantQuizQuestionTest extends TestCase
         }
 
         $this->travelTo(CarbonImmutable::parse('2027-01-01 07:00', 'Asia/Jakarta'));
-        $this->actingAs(User::factory()->create(['role' => 'peserta']))
+        $trip = Trip::firstOrFail();
+        $ownQuestion = TripQuizQuestion::query()
+            ->where('submitted_by_user_id', $author->id)
+            ->firstOrFail();
+        TripQuizUserDailyQuestion::query()->create([
+            'trip_id' => $trip->id,
+            'user_id' => $author->id,
+            'question_id' => $ownQuestion->id,
+            'quiz_date' => '2027-01-01',
+            'position' => 1,
+        ]);
+
+        $this->actingAs($author)
+            ->getJson(route('quiz.state'))
+            ->assertOk()
+            ->assertJsonPath('ready', true);
+        $authorAssignments = DB::table('trip_quiz_user_daily_questions')
+            ->join(
+                'trip_quiz_questions',
+                'trip_quiz_questions.id',
+                '=',
+                'trip_quiz_user_daily_questions.question_id',
+            )
+            ->where('trip_quiz_user_daily_questions.user_id', $author->id)
+            ->where('trip_quiz_user_daily_questions.quiz_date', '2027-01-01')
+            ->get(['trip_quiz_questions.submitted_by_user_id']);
+        $this->assertCount(14, $authorAssignments);
+        $this->assertSame(
+            0,
+            $authorAssignments->where('submitted_by_user_id', $author->id)->count(),
+        );
+
+        $otherParticipant = User::factory()->create(['role' => 'peserta']);
+        $this->actingAs($otherParticipant)
             ->getJson(route('quiz.state'))
             ->assertOk()
             ->assertJsonPath('ready', true);
@@ -288,6 +346,7 @@ class ParticipantQuizQuestionTest extends TestCase
                 '=',
                 'trip_quiz_user_daily_questions.question_id',
             )
+            ->where('trip_quiz_user_daily_questions.user_id', $otherParticipant->id)
             ->orderBy('trip_quiz_user_daily_questions.position')
             ->get([
                 'trip_quiz_user_daily_questions.position',
