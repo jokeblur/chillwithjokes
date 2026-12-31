@@ -297,6 +297,12 @@ const LEVEL_3_ZOOM_SPAWN_LIMIT = 3;
 const LEVEL_3_ZOOM_FIRST_SPAWN_SECONDS = 30;
 const LEVEL_3_ZOOM_SPAWN_INTERVAL_SECONDS = 60;
 const LEVEL_3_ZOOM_MULTIPLIER = 3;
+const LEVEL_3_POWERUP_FIRST_SPAWN_SECONDS = 18;
+const LEVEL_3_POWERUP_MIN_INTERVAL_SECONDS = 20;
+const LEVEL_3_POWERUP_INTERVAL_VARIANCE_SECONDS = 10;
+const LEVEL_3_SPEED_POWERUP_CHANCE = 0.25;
+const LEVEL_3_SLOW_MULTIPLIER = 0.65;
+const LEVEL_3_SLOW_DURATION_SECONDS = 8;
 const TOP_SPEED_MULTIPLIER = 2;
 const TOP_SPEED_DURATION_SECONDS = 5;
 const RESCUE_CHANCES_PER_GAME = 2;
@@ -547,6 +553,7 @@ type GameBall = {
     sizeEffect: 'grow' | 'shrink' | 'zoom' | null;
     sizeEffectUntil: number;
     speedBoostUntil?: number;
+    speedSlowUntil?: number;
     lastCollisionAt: number;
     protectedHead: boolean;
 };
@@ -921,7 +928,7 @@ function ArkanoidCanvas({
             y: Math.max(42, powerUpRadius + 18),
             active: false,
             hasSpawned: false,
-            kind: null as 'grow' | 'shrink' | 'speed' | 'zoom' | null,
+            kind: null as 'grow' | 'shrink' | 'speed' | 'slow' | 'zoom' | null,
         };
         const rupiahRewardRadius = 24;
         const rupiahReward = {
@@ -1077,13 +1084,20 @@ function ArkanoidCanvas({
             powerUp.kind =
                 kind ??
                 (level === 3
-                    ? 'speed'
+                    ? Math.random() < LEVEL_3_SPEED_POWERUP_CHANCE
+                        ? 'speed'
+                        : 'slow'
                     : Math.random() < 0.5
                       ? 'grow'
                       : 'shrink');
             powerUp.active = true;
             powerUp.hasSpawned = true;
-            nextPowerUpMove = elapsedGameTime + 6;
+            nextPowerUpMove =
+                elapsedGameTime +
+                (level === 3
+                    ? LEVEL_3_POWERUP_MIN_INTERVAL_SECONDS +
+                      Math.random() * LEVEL_3_POWERUP_INTERVAL_VARIANCE_SECONDS
+                    : 6);
         }
 
         function movePowerUp() {
@@ -1093,7 +1107,12 @@ function ArkanoidCanvas({
             );
             powerUp.x = position.x;
             powerUp.y = position.y;
-            nextPowerUpMove = elapsedGameTime + 6;
+            nextPowerUpMove =
+                elapsedGameTime +
+                (level === 3
+                    ? LEVEL_3_POWERUP_MIN_INTERVAL_SECONDS +
+                      Math.random() * LEVEL_3_POWERUP_INTERVAL_VARIANCE_SECONDS
+                    : 6);
         }
 
         function placeRupiahReward(kind: 'coin' | 'note') {
@@ -1251,6 +1270,17 @@ function ArkanoidCanvas({
 
         function speedForLevel(): number {
             return Math.max(150, gameWidth * 0.32);
+        }
+
+        function ballSpeedMultiplier(ball: GameBall): number {
+            if (level !== 3) return 1;
+            if ((ball.speedBoostUntil ?? 0) > elapsedGameTime) {
+                return TOP_SPEED_MULTIPLIER;
+            }
+            if ((ball.speedSlowUntil ?? 0) > elapsedGameTime) {
+                return LEVEL_3_SLOW_MULTIPLIER;
+            }
+            return 1;
         }
 
         function getBilliardPocketPositions() {
@@ -1455,7 +1485,7 @@ function ArkanoidCanvas({
                 nextLevel3ZoomSpawnAt =
                     elapsedGameTime + LEVEL_3_ZOOM_FIRST_SPAWN_SECONDS;
                 nextPowerUpMove =
-                    elapsedGameTime + TOP_SPEED_DURATION_SECONDS + 1;
+                    elapsedGameTime + LEVEL_3_POWERUP_FIRST_SPAWN_SECONDS;
                 lastLevelTime = LEVEL_3_DURATION_SECONDS;
                 onLevelTimeChangeRef.current(LEVEL_3_DURATION_SECONDS);
             }
@@ -1615,11 +1645,7 @@ function ArkanoidCanvas({
                             const currentSpeed =
                                 Math.hypot(ball.vx, ball.vy) || 1;
                             const targetSpeed =
-                                commonSpeed *
-                                (level === 3 &&
-                                (ball.speedBoostUntil ?? 0) > elapsedGameTime
-                                    ? TOP_SPEED_MULTIPLIER
-                                    : 1);
+                                commonSpeed * ballSpeedMultiplier(ball);
                             ball.vx = (ball.vx / currentSpeed) * targetSpeed;
                             ball.vy = (ball.vy / currentSpeed) * targetSpeed;
                         }
@@ -1759,7 +1785,9 @@ function ArkanoidCanvas({
                         ? '🔍'
                         : powerUp.kind === 'shrink'
                           ? '🧪'
-                          : '⚡',
+                          : powerUp.kind === 'slow'
+                            ? '🐌'
+                            : '⚡',
                     powerUp.x,
                     powerUp.y,
                 );
@@ -2086,12 +2114,7 @@ function ArkanoidCanvas({
                     continue;
                 }
                 const currentSpeed = Math.hypot(ball.vx, ball.vy) || 1;
-                const targetSpeed =
-                    speed *
-                    (level === 3 &&
-                    (ball.speedBoostUntil ?? 0) > elapsedGameTime
-                        ? TOP_SPEED_MULTIPLIER
-                        : 1);
+                const targetSpeed = speed * ballSpeedMultiplier(ball);
                 ball.vx = (ball.vx / currentSpeed) * targetSpeed;
                 ball.vy = (ball.vy / currentSpeed) * targetSpeed;
                 const previousX = ball.x;
@@ -2291,6 +2314,9 @@ function ArkanoidCanvas({
                     if (powerUp.kind === 'speed') {
                         ball.speedBoostUntil =
                             elapsedGameTime + TOP_SPEED_DURATION_SECONDS;
+                    } else if (powerUp.kind === 'slow') {
+                        ball.speedSlowUntil =
+                            elapsedGameTime + LEVEL_3_SLOW_DURATION_SECONDS;
                     } else {
                         ball.sizeEffect = powerUp.kind;
                         ball.sizeEffectUntil = elapsedGameTime + 10;
