@@ -162,9 +162,9 @@ function RankInfoDialog() {
                                 Harus pernah meraih Si Paling Aktif atau Si
                                 Paling Eksis terlebih dahulu. Setelah terbuka,
                                 akses Jenius tetap tersimpan. Gelar diberikan
-                                jika semua soal aktif kuis hari itu dijawab. Kuis
-                                dimulai pada Hari H; gelar dilepas pada hari
-                                berikutnya jika semua soal hari itu tidak
+                                jika semua soal aktif kuis hari itu dijawab.
+                                Kuis dimulai pada Hari H; gelar dilepas pada
+                                hari berikutnya jika semua soal hari itu tidak
                                 dijawab.
                             </p>
                         </div>
@@ -203,6 +203,11 @@ type QuizQuestion = {
     is_active: boolean;
     correctAnswer: string | null;
     hasCorrectAnswer: boolean;
+};
+type ParticipantQuizQuestion = {
+    id: number;
+    question: string;
+    submitterName: string | null;
 };
 type MusicTrack = { id: number; title: string; artist: string | null };
 type LeaderboardEntry = { rank: number; name: string; score: number };
@@ -299,7 +304,10 @@ function QuizLeaderboard({
                 </span>
             </div>
             {report && (
-                <div className="quiz-personal-report" aria-label="Rapor kuis peserta">
+                <div
+                    className="quiz-personal-report"
+                    aria-label="Rapor kuis peserta"
+                >
                     <div className="quiz-personal-report-title">
                         Rapor kuis · {report.completed ? 'Selesai' : 'Berjalan'}
                     </div>
@@ -845,11 +853,15 @@ function QuizSettings({
     importMessage,
     dailyQuestionCount,
     minimumActiveQuestions,
+    activeQuestionCount,
+    participantQuestions,
 }: {
     questions: QuizQuestion[];
+    participantQuestions: ParticipantQuizQuestion[];
     importMessage: string | null;
     dailyQuestionCount: number;
     minimumActiveQuestions: number;
+    activeQuestionCount: number;
 }) {
     const [open, setOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
@@ -869,9 +881,6 @@ function QuizSettings({
     const [importMessageText, setImportMessageText] = useState(
         importMessage ?? '',
     );
-    const activeQuestionCount = questions.filter(
-        (question) => question.is_active,
-    ).length;
     const editingQuestion = questions.find(
         (question) => question.id === editingId,
     );
@@ -954,7 +963,7 @@ function QuizSettings({
         );
     }
 
-    function removeQuestion(question: QuizQuestion) {
+    function removeQuestion(question: Pick<QuizQuestion, 'id' | 'question'>) {
         if (!window.confirm(`Hapus pertanyaan "${question.question}"?`)) {
             return;
         }
@@ -999,6 +1008,41 @@ function QuizSettings({
                 per hari; diperlukan minimal {minimumActiveQuestions} soal
                 aktif.
             </p>
+            <div className="participant-quiz-submissions">
+                <strong>
+                    Pertanyaan dari peserta ({participantQuestions.length})
+                </strong>
+                {participantQuestions.length === 0 ? (
+                    <p className="peek-message">
+                        Belum ada pertanyaan dari peserta.
+                    </p>
+                ) : (
+                    <ul className="peek-question-list">
+                        {participantQuestions.map((question) => (
+                            <li key={question.id} className="peek-question-row">
+                                <span>
+                                    {question.question}
+                                    <br />
+                                    <small>
+                                        Diajukan oleh{' '}
+                                        {question.submitterName ??
+                                            'akun peserta yang sudah tidak tersedia'}
+                                    </small>
+                                </span>
+                                <div>
+                                    <button
+                                        type="button"
+                                        className="peek-secondary"
+                                        onClick={() => removeQuestion(question)}
+                                    >
+                                        Hapus
+                                    </button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
             {questions.length === 0 ? (
                 <p className="peek-message">
                     Belum ada pertanyaan kuis. Tambahkan pertanyaan atau impor
@@ -1039,12 +1083,15 @@ function QuizSettings({
                                                                     | 'B'
                                                                     | 'C'
                                                             ]
-                                                                ? ` — ${question.options[
-                                                                      question.correctAnswer as
-                                                                          | 'A'
-                                                                          | 'B'
-                                                                          | 'C'
-                                                                  ]}`
+                                                                ? ` — ${
+                                                                      question
+                                                                          .options[
+                                                                          question.correctAnswer as
+                                                                              | 'A'
+                                                                              | 'B'
+                                                                              | 'C'
+                                                                      ]
+                                                                  }`
                                                                 : ''
                                                         }`
                                                       : question.correctAnswer
@@ -1105,14 +1152,14 @@ function QuizSettings({
                     <>
                         <p className="peek-message">
                             {dailyQuestionCount} soal acak dipilih khusus untuk
-                            setiap peserta setiap hari. Dua soal baru muncul pukul
-                            07.00, 09.00, 11.00, 13.00, 15.00, 17.00, dan 19.00.
-                            Soal belum dijawab tetap menumpuk sebagai jatah aktif,
-                            lalu hangus pada pukul 07.00 hari berikutnya. Poin:
-                            Gampang 50, Sedang 100, Sulit 150. Kuis berhenti setelah
-                            perjalanan selesai.
-                            yang sudah dipakai tidak bisa dihapus agar riwayat
-                            dan skor tetap aman; nonaktifkan soal tersebut.
+                            setiap peserta setiap hari. Dua soal baru muncul
+                            pukul 07.00, 09.00, 11.00, 13.00, 15.00, 17.00, dan
+                            19.00. Soal belum dijawab tetap menumpuk sebagai
+                            jatah aktif, lalu hangus pada pukul 07.00 hari
+                            berikutnya. Poin: Gampang 50, Sedang 100, Sulit 150.
+                            Kuis berhenti setelah perjalanan selesai. yang sudah
+                            dipakai tidak bisa dihapus agar riwayat dan skor
+                            tetap aman; nonaktifkan soal tersebut.
                         </p>
                         <form className="peek-form" onSubmit={submit}>
                             <strong>
@@ -1506,8 +1553,10 @@ export default function Dashboard({
     trip,
     peekQuestions,
     quizQuestions,
+    participantQuizQuestions,
     quizDailyQuestionCount,
     quizMinimumActiveQuestions,
+    quizActiveQuestionCount,
     quizImportMessage,
     musicTracks,
     musicMessage,
@@ -1518,8 +1567,10 @@ export default function Dashboard({
     trip: Trip | null;
     peekQuestions: PeekQuestion[];
     quizQuestions: QuizQuestion[];
+    participantQuizQuestions: ParticipantQuizQuestion[];
     quizDailyQuestionCount: number;
     quizMinimumActiveQuestions: number;
+    quizActiveQuestionCount: number;
     quizImportMessage: string | null;
     musicTracks: MusicTrack[];
     musicMessage: string | null;
@@ -1820,10 +1871,16 @@ export default function Dashboard({
                                 <PeekSettings questions={peekQuestions} />
                                 <QuizSettings
                                     questions={quizQuestions}
+                                    participantQuestions={
+                                        participantQuizQuestions
+                                    }
                                     importMessage={quizImportMessage}
                                     dailyQuestionCount={quizDailyQuestionCount}
                                     minimumActiveQuestions={
                                         quizMinimumActiveQuestions
+                                    }
+                                    activeQuestionCount={
+                                        quizActiveQuestionCount
                                     }
                                 />
                                 <MusicSettings

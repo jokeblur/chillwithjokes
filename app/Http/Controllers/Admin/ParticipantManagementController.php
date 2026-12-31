@@ -35,6 +35,7 @@ class ParticipantManagementController extends Controller
                 'email' => $user->email,
                 'isApproved' => $user->is_approved,
                 'isActive' => $user->is_active,
+                'canSubmitQuizQuestions' => $user->can_submit_quiz_questions,
                 'createdAt' => $user->created_at?->format('d/m/Y'),
             ]);
 
@@ -73,6 +74,24 @@ class ParticipantManagementController extends Controller
             'message' => $isActive
                 ? "Akun {$user->name} berhasil diaktifkan."
                 : "Akun {$user->name} dinonaktifkan. Sesi yang ada akan ditolak saat digunakan kembali.",
+        ]);
+    }
+
+    public function updateQuizQuestionAccess(Request $request, User $user): RedirectResponse
+    {
+        $this->authorizeParticipant($user);
+        $data = $request->validate([
+            'can_submit_quiz_questions' => ['required', 'boolean'],
+        ]);
+        $allowed = (bool) $data['can_submit_quiz_questions'];
+
+        $user->forceFill(['can_submit_quiz_questions' => $allowed])->save();
+
+        return to_route('admin.participants.index')->with('participant_status', [
+            'type' => 'success',
+            'message' => $allowed
+                ? "Akses mengajukan pertanyaan kuis diberikan kepada {$user->name}."
+                : "Akses mengajukan pertanyaan kuis dicabut dari {$user->name}.",
         ]);
     }
 

@@ -107,7 +107,9 @@ class TripQuizQuestionController extends Controller
         ]);
 
         $trip = Trip::where('slug', 'trip-awal-tahun-2027')->firstOrFail();
-        $record = $trip->quizQuestions()->findOrFail($question);
+        $record = $trip->quizQuestions()
+            ->whereNull('submitted_by_user_id')
+            ->findOrFail($question);
         if (isset($data['type']) && $data['type'] !== $record->type && ! isset($data['answer'])) {
             throw ValidationException::withMessages([
                 'answer' => 'Isi jawaban benar saat mengganti jenis pertanyaan.',

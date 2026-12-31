@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Gamepad2, Play, SkipForward, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { QuizQuestionSubmissionButton } from '@/components/quiz-question-submission-button';
 import '../../css/trip-music-player.css';
 
 type MusicTrack = {
@@ -318,6 +319,7 @@ export function TripMusicPlayer() {
                             aria-hidden="true"
                         />
                     </button>
+                    <QuizQuestionSubmissionButton />
                 </div>
                 {auth.user?.is_approved && (
                     <Link

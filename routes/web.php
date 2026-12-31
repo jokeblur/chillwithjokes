@@ -9,6 +9,7 @@ use App\Http\Controllers\GalleryInteractionController;
 use App\Http\Controllers\GoogleDriveConnectionController;
 use App\Http\Controllers\HeadBreakerController;
 use App\Http\Controllers\PackingController;
+use App\Http\Controllers\ParticipantQuizQuestionController;
 use App\Http\Controllers\PeekController;
 use App\Http\Controllers\RundownController;
 use App\Http\Controllers\TripAwardsController;
@@ -58,6 +59,9 @@ Route::middleware('auth')->group(function () {
     Route::get('kuis/data', [TripQuizController::class, 'state'])->name('quiz.state');
     Route::post('kuis/jawab', [TripQuizController::class, 'answer'])
         ->middleware('throttle:10,1')->name('quiz.answer');
+    Route::post('kuis/pertanyaan-peserta', [ParticipantQuizQuestionController::class, 'store'])
+        ->middleware(['trip.approved', 'role:peserta', 'throttle:5,1'])
+        ->name('quiz.participant-questions.store');
 });
 
 Route::redirect('email/verify', '/dashboard')->middleware('auth')->name('verification.notice');
@@ -112,6 +116,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::post('peserta/{user}/reset-password', [ParticipantManagementController::class, 'sendPasswordReset'])
             ->middleware('throttle:10,1')->name('participants.password-reset');
         Route::patch('peserta/{user}/status', [ParticipantManagementController::class, 'updateStatus'])->name('participants.status');
+        Route::patch('peserta/{user}/akses-pertanyaan-kuis', [ParticipantManagementController::class, 'updateQuizQuestionAccess'])
+            ->name('participants.quiz-question-access');
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::post('head-breaker/hadiah/{slot}', [HeadBreakerController::class, 'updateRewardOption'])
             ->whereNumber('slot')->name('head-breaker.reward-options.update');

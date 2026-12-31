@@ -41,6 +41,7 @@ class TripQuiz
     public const DAILY_QUESTION_COUNT = 14;
 
     private const RELEASE_HOURS = [7, 9, 11, 13, 15, 17, 19];
+
     private const QUESTIONS_PER_RELEASE = 2;
 
     public const MIN_ACTIVE_QUESTION_POOL = 50;
@@ -64,8 +65,7 @@ class TripQuiz
         $ready = $assignments->count() === self::DAILY_QUESTION_COUNT;
         $releasedCount = $ready ? $this->releasedQuestionCount($now) : 0;
         $current = $assignments
-            ->filter(fn (TripQuizUserDailyQuestion $assignment): bool =>
-                (int) $assignment->position <= $releasedCount
+            ->filter(fn (TripQuizUserDailyQuestion $assignment): bool => (int) $assignment->position <= $releasedCount
                 && ! $attempts->has($assignment->question_id))
             ->first();
         $answeredCount = $attempts->count();
@@ -99,7 +99,7 @@ class TripQuiz
 
     /**
      * @return array{
-     *     result: array{isCorrect: bool, score: int, alreadyAnswered: bool, correctAnswer: string|null},
+     *     result: array{isCorrect: bool, score: int, alreadyAnswered: bool, correctAnswer: string|null, answerIsPrivate: bool},
      *     quiz: QuizSnapshot
      * }
      */
@@ -135,8 +135,7 @@ class TripQuiz
         $existingAttempt = $attempts->get($questionId);
         if ($existingAttempt instanceof TripQuizAttempt) {
             $next = $assignments
-                ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
-                    (int) $entry->position <= $releasedCount
+                ->filter(fn (TripQuizUserDailyQuestion $entry): bool => (int) $entry->position <= $releasedCount
                     && ! $attempts->has($entry->question_id))
                 ->first();
 
@@ -148,6 +147,7 @@ class TripQuiz
                     'correctAnswer' => $existingAttempt->is_correct
                         ? null
                         : $this->correctAnswerFor($assignment->question),
+                    'answerIsPrivate' => $assignment->question->submitted_by_user_id !== null,
                 ],
                 'quiz' => $this->formatState(
                     $trip,
@@ -164,8 +164,7 @@ class TripQuiz
         }
 
         $current = $assignments
-            ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
-                (int) $entry->position <= $releasedCount
+            ->filter(fn (TripQuizUserDailyQuestion $entry): bool => (int) $entry->position <= $releasedCount
                 && ! $attempts->has($entry->question_id))
             ->first();
         if ($current === null || $current->question_id !== $questionId) {
@@ -173,7 +172,9 @@ class TripQuiz
         }
 
         $question = $assignment->question;
-        $normalized = $this->normalizeAnswer($answer);
+        $normalized = $question->answer_hash_format === 'legacy-participant'
+            ? $this->normalizeLegacyParticipantAnswer($answer)
+            : $this->normalizeAnswer($answer);
         $isCorrect = Hash::check($normalized, $question->answer_hash);
         $score = $isCorrect ? $this->pointsForDifficulty($question->difficulty) : 0;
         $inserted = DB::table('trip_quiz_attempts')->insertOrIgnore([
@@ -195,8 +196,7 @@ class TripQuiz
         $attempts = $this->attemptsForAssignments($trip, $user, $date, $assignments);
         $answeredCount = $attempts->count();
         $next = $assignments
-            ->filter(fn (TripQuizUserDailyQuestion $entry): bool =>
-                (int) $entry->position <= $releasedCount
+            ->filter(fn (TripQuizUserDailyQuestion $entry): bool => (int) $entry->position <= $releasedCount
                 && ! $attempts->has($entry->question_id))
             ->first();
 
@@ -208,6 +208,7 @@ class TripQuiz
                 'correctAnswer' => $attempt->is_correct
                     ? null
                     : $this->correctAnswerFor($question),
+                'answerIsPrivate' => $question->submitted_by_user_id !== null,
             ],
             'quiz' => $this->formatState(
                 $trip,
@@ -278,14 +279,12 @@ class TripQuiz
             ));
 
             if ($missingPositions !== []) {
-                $questionIds = TripQuizQuestion::query()
-                    ->where('trip_id', $trip->id)
-                    ->where('is_active', true)
-                    ->whereNotIn('id', $usedQuestionIds)
-                    ->inRandomOrder()
-                    ->limit(count($missingPositions))
-                    ->pluck('id');
-                if ($questionIds->count() !== count($missingPositions)) {
+                $questionIds = $this->selectDailyQuestionIds(
+                    $trip,
+                    $usedQuestionIds,
+                    count($missingPositions),
+                );
+                if (count($questionIds) !== count($missingPositions)) {
                     return collect();
                 }
 
@@ -302,6 +301,56 @@ class TripQuiz
 
             return $query()->get();
         });
+    }
+
+    /**
+     * @param  list<int>  $usedQuestionIds
+     * @return list<int>
+     */
+    private function selectDailyQuestionIds(Trip $trip, array $usedQuestionIds, int $count): array
+    {
+        $participantIds = TripQuizQuestion::query()
+            ->where('trip_id', $trip->id)
+            ->where('is_active', true)
+            ->whereNotNull('submitted_by_user_id')
+            ->whereNotIn('id', $usedQuestionIds)
+            ->inRandomOrder()
+            ->limit($count)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+        $adminIds = TripQuizQuestion::query()
+            ->where('trip_id', $trip->id)
+            ->where('is_active', true)
+            ->whereNull('submitted_by_user_id')
+            ->whereNotIn('id', $usedQuestionIds)
+            ->inRandomOrder()
+            ->limit($count)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        $participantQuota = intdiv($count + 1, 2);
+        $adminQuota = intdiv($count, 2);
+        $participantPriority = array_slice($participantIds, 0, $participantQuota);
+        $adminPriority = array_slice($adminIds, 0, $adminQuota);
+        $selected = [];
+
+        for ($index = 0; $index < max(count($participantPriority), count($adminPriority)); $index++) {
+            if (isset($participantPriority[$index])) {
+                $selected[] = $participantPriority[$index];
+            }
+            if (isset($adminPriority[$index])) {
+                $selected[] = $adminPriority[$index];
+            }
+        }
+
+        $additional = array_merge(
+            array_slice($participantIds, count($participantPriority)),
+            array_slice($adminIds, count($adminPriority)),
+        );
+
+        return array_merge($selected, array_slice($additional, 0, $count - count($selected)));
     }
 
     /**
@@ -434,6 +483,10 @@ class TripQuiz
 
     private function correctAnswerFor(TripQuizQuestion $question): ?string
     {
+        if ($question->submitted_by_user_id !== null) {
+            return null;
+        }
+
         if ($question->correct_answer !== null) {
             if ($question->type !== 'multiple_choice') {
                 return $question->correct_answer;
@@ -468,6 +521,16 @@ class TripQuiz
         }
 
         return hash('sha256', $normalized);
+    }
+
+    private function normalizeLegacyParticipantAnswer(string $answer): string
+    {
+        $normalized = preg_replace('/\s+/u', ' ', trim($answer));
+        if ($normalized === null) {
+            throw new \InvalidArgumentException('Jawaban harus berupa teks UTF-8 yang valid.');
+        }
+
+        return mb_strtolower($normalized);
     }
 
     private function pointsForDifficulty(string $difficulty): int

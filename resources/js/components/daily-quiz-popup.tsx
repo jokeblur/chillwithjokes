@@ -34,6 +34,7 @@ export type QuizAnswerResult = {
     score: number;
     alreadyAnswered: boolean;
     correctAnswer: string | null;
+    answerIsPrivate: boolean;
 };
 
 export function isQuizAnswerResult(value: unknown): value is QuizAnswerResult {
@@ -48,7 +49,9 @@ export function isQuizAnswerResult(value: unknown): value is QuizAnswerResult {
         typeof value.alreadyAnswered === 'boolean' &&
         'correctAnswer' in value &&
         (value.correctAnswer === null ||
-            typeof value.correctAnswer === 'string')
+            typeof value.correctAnswer === 'string') &&
+        'answerIsPrivate' in value &&
+        typeof value.answerIsPrivate === 'boolean'
     );
 }
 
@@ -84,8 +87,7 @@ export function isQuizState(value: unknown): value is QuizState {
         !('myScore' in value) ||
         typeof value.myScore !== 'number' ||
         !('myRank' in value) ||
-        (value.myRank !== null &&
-            typeof value.myRank !== 'number') ||
+        (value.myRank !== null && typeof value.myRank !== 'number') ||
         !('todayCorrectCount' in value) ||
         typeof value.todayCorrectCount !== 'number' ||
         !('todayWrongCount' in value) ||
@@ -185,7 +187,10 @@ export function DailyQuizContent({
                     ? 'Dua soal baru muncul setiap 2 jam mulai 07.00 sampai 19.00. Soal belum dijawab tetap menumpuk dan hangus pukul 07.00 hari berikutnya.'
                     : 'Pertanyaan harianmu hari ini sudah habis. Sampai besok!'}
             </p>
-            <div className="quiz-quota-summary" aria-label="Ringkasan jatah kuis">
+            <div
+                className="quiz-quota-summary"
+                aria-label="Ringkasan jatah kuis"
+            >
                 <p>
                     Kamu sudah menjawab{' '}
                     <strong>
@@ -206,13 +211,26 @@ export function DailyQuizContent({
                     </strong>
                 </p>
             </div>
-            <div className="quiz-personal-report" aria-label="Rapor kuis hari ini">
-                <div className="quiz-personal-report-title">Rapor kuis hari ini</div>
+            <div
+                className="quiz-personal-report"
+                aria-label="Rapor kuis hari ini"
+            >
+                <div className="quiz-personal-report-title">
+                    Rapor kuis hari ini
+                </div>
                 <div className="quiz-personal-report-grid">
-                    <span><strong>{quiz.todayCorrectCount}</strong>Benar</span>
-                    <span><strong>{quiz.todayWrongCount}</strong>Salah</span>
-                    <span><strong>{quiz.todayScore}</strong>Poin hari ini</span>
-                    <span><strong>{quiz.myRank ?? '-'}</strong>Peringkat</span>
+                    <span>
+                        <strong>{quiz.todayCorrectCount}</strong>Benar
+                    </span>
+                    <span>
+                        <strong>{quiz.todayWrongCount}</strong>Salah
+                    </span>
+                    <span>
+                        <strong>{quiz.todayScore}</strong>Poin hari ini
+                    </span>
+                    <span>
+                        <strong>{quiz.myRank ?? '-'}</strong>Peringkat
+                    </span>
                 </div>
             </div>
             {quiz.question ? (
@@ -246,7 +264,9 @@ export function DailyQuizContent({
                                 <p>
                                     {result.isCorrect
                                         ? `Kamu mendapatkan ${result.score} poin.`
-                                        : `Jawaban yang benar adalah: ${result.correctAnswer ?? 'Belum tersedia untuk soal lama. Admin perlu memperbarui jawaban soal ini.'}`}
+                                        : result.answerIsPrivate
+                                          ? 'Jawaban untuk soal ini tetap rahasia.'
+                                          : `Jawaban yang benar adalah: ${result.correctAnswer ?? 'Belum tersedia untuk soal lama. Admin perlu memperbarui jawaban soal ini.'}`}
                                 </p>
                             </div>
                             <div

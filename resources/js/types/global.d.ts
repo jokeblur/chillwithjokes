@@ -12,6 +12,18 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             canHearTripMusic: boolean;
+            quizQuestionSubmission: {
+                allowed: boolean;
+                submitted: number;
+                limit: number;
+                questions: {
+                    id: number;
+                    question: string;
+                    answer: string | null;
+                    correctRespondents: number;
+                    incorrectRespondents: number;
+                }[];
+            };
             realtime: {
                 enabled: boolean;
                 key: string | null;

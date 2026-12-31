@@ -25,6 +25,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property bool $can_check_activities
  * @property bool $is_approved
  * @property bool $is_active
+ * @property bool $can_submit_quiz_questions
  * @property Carbon|null $deleted_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
@@ -80,6 +81,7 @@ class User extends Authenticatable implements PasskeyUser
             'can_check_activities' => 'boolean',
             'is_approved' => 'boolean',
             'is_active' => 'boolean',
+            'can_submit_quiz_questions' => 'boolean',
             'two_factor_confirmed_at' => 'datetime',
         ];
     }

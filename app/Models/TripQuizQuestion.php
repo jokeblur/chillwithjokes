@@ -17,9 +17,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<string, string>|null $options
  * @property bool $is_active
  * @property string $difficulty
+ * @property int|null $submitted_by_user_id
+ * @property string $answer_hash_format
  */
-#[Fillable(['trip_id', 'question', 'answer_hash', 'correct_answer', 'is_active', 'type', 'options', 'difficulty'])]
-#[Hidden(['answer_hash', 'correct_answer'])]
+#[Fillable(['trip_id', 'question', 'answer_hash', 'correct_answer', 'is_active', 'type', 'options', 'difficulty', 'submitted_by_user_id', 'answer_hash_format'])]
+#[Hidden(['answer_hash', 'correct_answer', 'submitted_by_user_id', 'answer_hash_format'])]
 class TripQuizQuestion extends Model
 {
     protected function casts(): array
@@ -35,6 +37,12 @@ class TripQuizQuestion extends Model
     public function trip(): BelongsTo
     {
         return $this->belongsTo(Trip::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by_user_id');
     }
 
     /** @return HasMany<TripQuizDailyQuestion, $this> */

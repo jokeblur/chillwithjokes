@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowUpRight,
+    FileQuestion,
     KeyRound,
     LogOut,
     Search,
@@ -28,6 +29,7 @@ type Participant = {
     email: string;
     isApproved: boolean;
     isActive: boolean;
+    canSubmitQuizQuestions: boolean;
     createdAt: string | null;
 };
 
@@ -72,6 +74,18 @@ export default function Participants({
         router.patch(
             `/admin/peserta/${participant.id}/status`,
             { is_active: !participant.isActive },
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessingId(null),
+            },
+        );
+    }
+
+    function toggleQuizQuestionAccess(participant: Participant) {
+        setProcessingId(participant.id);
+        router.patch(
+            `/admin/peserta/${participant.id}/akses-pertanyaan-kuis`,
+            { can_submit_quiz_questions: !participant.canSubmitQuizQuestions },
             {
                 preserveScroll: true,
                 onFinish: () => setProcessingId(null),
@@ -321,6 +335,24 @@ export default function Participants({
                                                 {participant.isActive
                                                     ? 'Nonaktifkan'
                                                     : 'Aktifkan'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="participant-action-button is-quiz-access"
+                                                disabled={
+                                                    processingId ===
+                                                    participant.id
+                                                }
+                                                onClick={() =>
+                                                    toggleQuizQuestionAccess(
+                                                        participant,
+                                                    )
+                                                }
+                                            >
+                                                <FileQuestion />
+                                                {participant.canSubmitQuizQuestions
+                                                    ? 'Cabut akses kuis'
+                                                    : 'Izinkan pertanyaan kuis'}
                                             </button>
                                             <button
                                                 type="button"

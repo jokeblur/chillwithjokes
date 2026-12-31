@@ -289,6 +289,16 @@
     background: #e1ebdf;
 }
 
+.participant-action-button.is-quiz-access {
+    color: #72542b;
+    background: #f8f0df;
+    border-color: #eee2c5;
+}
+
+.participant-action-button.is-quiz-access:hover {
+    background: #f2e7ce;
+}
+
 .participant-action-button.is-delete {
     color: #9a4438;
     background: #fbefeb;

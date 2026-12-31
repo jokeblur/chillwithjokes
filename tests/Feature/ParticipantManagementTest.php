@@ -44,6 +44,7 @@ class ParticipantManagementTest extends TestCase
                 ->component('admin/participants')
                 ->where('participants.total', 1)
                 ->where('participants.data.0.email', $participant->email)
+                ->where('participants.data.0.canSubmitQuizQuestions', false)
                 ->etc());
     }
 

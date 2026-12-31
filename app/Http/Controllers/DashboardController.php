@@ -34,6 +34,7 @@ class DashboardController extends Controller
                 : [],
             'quizQuestions' => $request->user()?->can('manage-trip') && $trip
                 ? $trip->quizQuestions()->orderBy('id')
+                    ->whereNull('submitted_by_user_id')
                     ->get(['id', 'question', 'type', 'difficulty', 'options', 'is_active', 'correct_answer'])
                     ->map(fn (TripQuizQuestion $question): array => [
                         'id' => $question->id,
@@ -48,8 +49,24 @@ class DashboardController extends Controller
                     ])
                     ->values()
                 : [],
+            'participantQuizQuestions' => $request->user()?->can('manage-trip') && $trip
+                ? $trip->quizQuestions()
+                    ->with('submitter:id,name')
+                    ->whereNotNull('submitted_by_user_id')
+                    ->orderBy('id')
+                    ->get(['id', 'question', 'submitted_by_user_id'])
+                    ->map(fn (TripQuizQuestion $question): array => [
+                        'id' => $question->id,
+                        'question' => $question->question,
+                        'submitterName' => $question->submitter?->name,
+                    ])
+                    ->values()
+                : [],
             'quizDailyQuestionCount' => TripQuiz::DAILY_QUESTION_COUNT,
             'quizMinimumActiveQuestions' => TripQuiz::MIN_ACTIVE_QUESTION_POOL,
+            'quizActiveQuestionCount' => $trip instanceof Trip
+                ? $trip->quizQuestions()->where('is_active', true)->count()
+                : 0,
             'quizImportMessage' => $request->user()?->can('manage-trip')
                 ? $request->session()->get('quiz_import_message')
                 : null,
