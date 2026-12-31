@@ -630,6 +630,36 @@
     line-height: 1.5;
 }
 
+.head-breaker-cheat-control {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.head-breaker-cheat-control strong {
+    color: #315d46;
+    font-size: 12px;
+}
+
+.head-breaker-cheat-control button {
+    width: auto;
+    min-height: 34px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 9px;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.head-breaker-cheat-control button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
 .head-breaker-reward-option-list {
     display: grid;
     gap: 12px;
@@ -1161,10 +1191,31 @@
 }
 
 .head-breaker-rank {
+    display: grid;
+    justify-items: center;
+    gap: 1px;
     color: #8a927f;
     font-size: 12px;
     font-weight: 850;
     text-align: center;
+}
+
+.head-breaker-rank-movement {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    font-size: 7px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.head-breaker-rank-movement.is-up {
+    color: #398050;
+}
+
+.head-breaker-rank-movement.is-down {
+    color: #b44c47;
 }
 
 .head-breaker-player-head {

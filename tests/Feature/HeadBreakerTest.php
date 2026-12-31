@@ -48,6 +48,44 @@ class HeadBreakerTest extends TestCase
                 ->has('leaderboard', 0));
     }
 
+    public function test_admin_can_toggle_the_global_paddle_cheat(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $participant = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('cheatEnabled', true));
+
+        $this->patch(route('admin.head-breaker.cheat.update'), ['enabled' => false])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->assertDatabaseHas('head_breaker_settings', [
+            'id' => 1,
+            'cheat_enabled' => false,
+        ]);
+        $this->actingAs($participant)
+            ->getJson(route('head-breaker.leaderboard'))
+            ->assertOk()
+            ->assertJsonPath('cheatEnabled', false);
+        $this->patch(route('admin.head-breaker.cheat.update'), ['enabled' => true])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->patch(route('admin.head-breaker.cheat.update'), ['enabled' => true])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->assertDatabaseHas('head_breaker_settings', [
+            'id' => 1,
+            'cheat_enabled' => true,
+        ]);
+    }
+
     public function test_admin_can_create_and_disable_rescue_questions_with_hashed_answers(): void
     {
         $admin = User::factory()->create([
@@ -259,7 +297,12 @@ class HeadBreakerTest extends TestCase
         $this->getJson(route('head-breaker.leaderboard'))
             ->assertOk()
             ->assertJsonPath('leaderboard.0.rank', 1)
+            ->assertJsonPath(
+                'leaderboard.0.playerKey',
+                hash_hmac('sha256', (string) $player->id, (string) config('app.key')),
+            )
             ->assertJsonPath('leaderboard.0.score', 240)
+            ->assertJsonPath('leaderboard.0.highestLevel', null)
             ->assertJsonCount(2, 'leaderboard')
             ->assertJsonMissing(['name' => $admin->name])
             ->assertJsonPath('headImageUrl', null);
@@ -284,12 +327,22 @@ class HeadBreakerTest extends TestCase
         ]);
 
         $this->actingAs($participant)
-            ->postJson(route('head-breaker.level.reached'), ['level' => 2])
+            ->postJson(route('head-breaker.level.reached'), ['level' => 1])
+            ->assertOk()
+            ->assertJsonPath('recorded', true);
+        $this->assertDatabaseHas('head_breaker_players', [
+            'user_id' => $participant->id,
+            'highest_level' => 1,
+            'highest_level_recorded' => true,
+        ]);
+
+        $this->postJson(route('head-breaker.level.reached'), ['level' => 2])
             ->assertOk()
             ->assertJsonPath('recorded', true);
         $this->assertDatabaseHas('head_breaker_players', [
             'user_id' => $participant->id,
             'highest_level' => 2,
+            'highest_level_recorded' => true,
             'reached_level_three_at' => null,
         ]);
 
@@ -333,13 +386,13 @@ class HeadBreakerTest extends TestCase
     {
         $now = now();
         $players = [
-            ['name' => 'Immortal', 'score' => 1600, 'level' => 3, 'reached' => null, 'ranked' => null, 'completed' => true],
-            ['name' => 'Legend', 'score' => 1500, 'level' => 2, 'reached' => null, 'ranked' => $now, 'completed' => false],
-            ['name' => 'Pro', 'score' => 1401, 'level' => 3, 'reached' => null, 'ranked' => null, 'completed' => false],
-            ['name' => 'CupuExact', 'score' => 1400, 'level' => 1, 'reached' => $now, 'ranked' => null, 'completed' => false],
-            ['name' => 'CupuHigh', 'score' => 1399, 'level' => 2, 'reached' => $now, 'ranked' => $now, 'completed' => false],
-            ['name' => 'CupuLow', 'score' => 500, 'level' => 1, 'reached' => null, 'ranked' => null, 'completed' => false],
-            ['name' => 'Nubie', 'score' => 499, 'level' => 1, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'Immortal', 'score' => 1600, 'level' => 3, 'recorded' => false, 'reached' => null, 'ranked' => null, 'completed' => true],
+            ['name' => 'Legend', 'score' => 1500, 'level' => 2, 'recorded' => true, 'reached' => null, 'ranked' => $now, 'completed' => false],
+            ['name' => 'Pro', 'score' => 1401, 'level' => 3, 'recorded' => true, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuExact', 'score' => 1400, 'level' => 1, 'recorded' => true, 'reached' => $now, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuHigh', 'score' => 1399, 'level' => 2, 'recorded' => true, 'reached' => $now, 'ranked' => $now, 'completed' => false],
+            ['name' => 'CupuLow', 'score' => 500, 'level' => 1, 'recorded' => true, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'Nubie', 'score' => 499, 'level' => 1, 'recorded' => true, 'reached' => null, 'ranked' => null, 'completed' => false],
         ];
 
         foreach ($players as $playerData) {
@@ -352,6 +405,7 @@ class HeadBreakerTest extends TestCase
                 'user_id' => $player->id,
                 'best_score' => $playerData['score'],
                 'highest_level' => $playerData['level'],
+                'highest_level_recorded' => $playerData['recorded'],
                 'reached_level_three_at' => $playerData['reached'],
                 'ranked_first_at' => $playerData['ranked'],
                 'created_at' => $now,

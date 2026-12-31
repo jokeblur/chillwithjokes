@@ -129,6 +129,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::post('head-breaker/hadiah/{slot}', [HeadBreakerController::class, 'updateRewardOption'])
             ->whereNumber('slot')->name('head-breaker.reward-options.update');
+        Route::patch('head-breaker/cheat', [HeadBreakerController::class, 'updateCheatSetting'])
+            ->name('head-breaker.cheat.update');
         Route::post('head-breaker/aksesori', [HeadBreakerController::class, 'storeAccessory'])
             ->middleware('throttle:10,1')->name('head-breaker.accessories.store');
         Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'storeRescueQuestion'])

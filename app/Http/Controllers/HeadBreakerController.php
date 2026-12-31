@@ -56,6 +56,7 @@ class HeadBreakerController extends Controller
             'customAccessories' => $customAccessories,
             'leaderboard' => $this->leaderboard($customAccessoryLookup),
             'canManageCharacter' => $user->can('manage-trip'),
+            'cheatEnabled' => $this->cheatEnabled(),
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
             'rewardOptions' => $this->rewardOptions(),
             'rewardClaim' => $rewardClaim === null ? null : [
@@ -273,7 +274,7 @@ class HeadBreakerController extends Controller
     public function recordLevelReached(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'level' => ['required', 'integer', 'between:2,3'],
+            'level' => ['required', 'integer', 'between:1,3'],
         ]);
         $user = $this->user($request);
         abort_unless($user->role === 'peserta', 403);
@@ -435,6 +436,29 @@ class HeadBreakerController extends Controller
         return to_route('head-breaker.index')->with('status', 'Hadiah berhasil diperbarui.');
     }
 
+    public function updateCheatSetting(Request $request): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+        ]);
+        abort_unless(
+            DB::table('head_breaker_settings')->where('id', 1)->exists(),
+            500,
+            'Pengaturan cheat Kapalo Batu belum tersedia.',
+        );
+
+        DB::table('head_breaker_settings')
+            ->where('id', 1)
+            ->update([
+                'cheat_enabled' => (bool) $data['enabled'],
+                'updated_at' => now(),
+            ]);
+
+        return to_route('head-breaker.index')
+            ->with('status', $data['enabled'] ? 'Cheat game diaktifkan.' : 'Cheat game dinonaktifkan.');
+    }
+
     public function rewardImage(int $slot): StreamedResponse
     {
         $path = DB::table('head_breaker_reward_options')
@@ -479,6 +503,7 @@ class HeadBreakerController extends Controller
         return response()->json([
             'characters' => $characters,
             'leaderboard' => $this->leaderboard($customAccessoryLookup),
+            'cheatEnabled' => $this->cheatEnabled(),
             'headImageUrl' => $selectedCharacter['imageUrl'] ?? null,
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
             'accessories' => $this->decodeAccessories(
@@ -724,7 +749,7 @@ class HeadBreakerController extends Controller
 
     /**
      * @param  array<int, array{id: int, name: string, imageUrl: string}>  $customAccessoryLookup
-     * @return list<array{rank: int, name: string, score: int, highestLevel: int, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
+     * @return list<array{rank: int, playerKey: string, name: string, score: int, highestLevel: int|null, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
      */
     private function leaderboard(array $customAccessoryLookup): array
     {
@@ -750,6 +775,7 @@ class HeadBreakerController extends Controller
                 'users.name',
                 'players.best_score',
                 'players.highest_level',
+                'players.highest_level_recorded',
                 'players.character_id',
                 'players.accessories',
                 'players.reached_level_three_at',
@@ -776,14 +802,22 @@ class HeadBreakerController extends Controller
                     $hasEverRankedFirst,
                     $player->completed_level_three_id !== null,
                 );
+                $highestLevel = $player->completed_level_three_id !== null
+                    ? 3
+                    : ((bool) $player->highest_level_recorded
+                        ? (int) $player->highest_level
+                        : null);
 
                 return [
                     'rank' => $index + 1,
+                    'playerKey' => hash_hmac(
+                        'sha256',
+                        (string) $player->user_id,
+                        (string) config('app.key'),
+                    ),
                     'name' => (string) $player->name,
                     'score' => (int) $player->best_score,
-                    'highestLevel' => $player->completed_level_three_id !== null
-                        ? 3
-                        : (int) $player->highest_level,
+                    'highestLevel' => $highestLevel,
                     'badgeStars' => $badge['stars'],
                     'badgeName' => $badge['name'],
                     'headImageUrl' => $characterId === null
@@ -939,13 +973,24 @@ class HeadBreakerController extends Controller
         return $lookup;
     }
 
+    private function cheatEnabled(): bool
+    {
+        $enabled = DB::table('head_breaker_settings')
+            ->where('id', 1)
+            ->value('cheat_enabled');
+        abort_if($enabled === null, 500, 'Pengaturan cheat Kapalo Batu belum tersedia.');
+
+        return (bool) $enabled;
+    }
+
     private function markLevelReached(User $user, int $level): void
     {
         $now = now();
         DB::table('head_breaker_players')->insertOrIgnore([
             'user_id' => $user->id,
             'best_score' => 0,
-            'highest_level' => 1,
+            'highest_level' => $level,
+            'highest_level_recorded' => true,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -954,6 +999,13 @@ class HeadBreakerController extends Controller
             ->where('highest_level', '<', $level)
             ->update([
                 'highest_level' => $level,
+                'updated_at' => $now,
+            ]);
+        DB::table('head_breaker_players')
+            ->where('user_id', $user->id)
+            ->where('highest_level_recorded', false)
+            ->update([
+                'highest_level_recorded' => true,
                 'updated_at' => $now,
             ]);
         if ($level === 3) {

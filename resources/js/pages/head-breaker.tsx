@@ -1,6 +1,8 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ArrowDown,
+    ArrowUp,
     ArrowUpRight,
     Gamepad2,
     Gift,
@@ -41,9 +43,10 @@ import '../../css/trip-dashboard.css';
 
 type LeaderboardEntry = {
     rank: number;
+    playerKey: string;
     name: string;
     score: number;
-    highestLevel: number;
+    highestLevel: number | null;
     badgeStars: number;
     badgeName: string;
     headImageUrl: string | null;
@@ -169,6 +172,7 @@ type RescueChallenge = {
 type Props = {
     bestScore: number;
     canManageCharacter: boolean;
+    cheatEnabled: boolean;
     characters: HeadCharacter[];
     headImageUrl: string | null;
     accessories: CharacterAccessory[];
@@ -319,15 +323,18 @@ function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
                 entry !== null &&
                 'rank' in entry &&
                 typeof entry.rank === 'number' &&
+                'playerKey' in entry &&
+                typeof entry.playerKey === 'string' &&
                 'name' in entry &&
                 typeof entry.name === 'string' &&
                 'score' in entry &&
                 typeof entry.score === 'number' &&
                 'highestLevel' in entry &&
-                typeof entry.highestLevel === 'number' &&
-                Number.isInteger(entry.highestLevel) &&
-                entry.highestLevel >= 1 &&
-                entry.highestLevel <= 3 &&
+                (entry.highestLevel === null ||
+                    (typeof entry.highestLevel === 'number' &&
+                        Number.isInteger(entry.highestLevel) &&
+                        entry.highestLevel >= 1 &&
+                        entry.highestLevel <= 3)) &&
                 'badgeStars' in entry &&
                 typeof entry.badgeStars === 'number' &&
                 Number.isInteger(entry.badgeStars) &&
@@ -364,6 +371,7 @@ function isHeadCharacterList(value: unknown): value is HeadCharacter[] {
 function isLiveGameData(value: unknown): value is {
     characters: HeadCharacter[];
     leaderboard: LeaderboardEntry[];
+    cheatEnabled: boolean;
     customAccessories: CustomAccessoryOption[];
     headImageUrl: string | null;
     selectedCharacterId: number | null;
@@ -376,6 +384,8 @@ function isLiveGameData(value: unknown): value is {
         isHeadCharacterList(value.characters) &&
         'leaderboard' in value &&
         isLeaderboard(value.leaderboard) &&
+        'cheatEnabled' in value &&
+        typeof value.cheatEnabled === 'boolean' &&
         'customAccessories' in value &&
         isCustomAccessoryOptionList(value.customAccessories) &&
         'headImageUrl' in value &&
@@ -617,6 +627,7 @@ function playBombExplosion(audio: GameAudio) {
 function ArkanoidCanvas({
     playing,
     paused,
+    cheatEnabled,
     startLevel,
     initialScore,
     supportCharacterIds,
@@ -639,6 +650,7 @@ function ArkanoidCanvas({
 }: {
     playing: boolean;
     paused: boolean;
+    cheatEnabled: boolean;
     startLevel: number;
     initialScore: number;
     supportCharacterIds: number[];
@@ -660,6 +672,7 @@ function ArkanoidCanvas({
     onLevel3SelectionRequest: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const cheatEnabledRef = useRef(cheatEnabled);
     const pausedRef = useRef(paused);
     const onGameOverRef = useRef(onGameOver);
     const onHeadFellRef = useRef(onHeadFell);
@@ -683,6 +696,7 @@ function ArkanoidCanvas({
     const supportHeadImagesRef = useRef<HTMLImageElement[]>([]);
 
     onGameOverRef.current = onGameOver;
+    cheatEnabledRef.current = cheatEnabled;
     accessoriesRef.current = accessories;
     pausedRef.current = paused;
     onHeadFellRef.current = onHeadFell;
@@ -1286,7 +1300,9 @@ function ArkanoidCanvas({
         }
 
         function handleCanvasPointerDown(event: PointerEvent) {
-            if (!pausedRef.current) {
+            if (!cheatEnabledRef.current) {
+                paddleCheatTapCount = 0;
+            } else if (!pausedRef.current) {
                 paddleCheatTapCount += 1;
                 if (paddleCheatTapCount >= PADDLE_CHEAT_TAP_COUNT) {
                     paddleCheatTapCount = 0;
@@ -1714,6 +1730,25 @@ function ArkanoidCanvas({
         }
 
         function frame(time: number) {
+            if (!cheatEnabledRef.current) {
+                paddleCheatTapCount = 0;
+                if (paddleFullWidthCheat) {
+                    paddleFullWidthCheat = false;
+                    paddleWidth = getPaddleWidth(gameWidth, state.score);
+                    state.paddleX = Math.max(
+                        paddleWidth / 2,
+                        Math.min(gameWidth - paddleWidth / 2, state.paddleX),
+                    );
+                    state.paddleTargetX = Math.max(
+                        paddleWidth / 2,
+                        Math.min(
+                            gameWidth - paddleWidth / 2,
+                            state.paddleTargetX,
+                        ),
+                    );
+                    draw();
+                }
+            }
             if (pausedRef.current) {
                 previousTime = null;
                 keys.clear();
@@ -2930,9 +2965,11 @@ function LeaderboardHead({
 
 function LeaderboardCard({
     leaderboard,
+    movements,
     error,
 }: {
     leaderboard: LeaderboardEntry[];
+    movements: Map<string, number>;
     error: string;
 }) {
     return (
@@ -2950,40 +2987,76 @@ function LeaderboardCard({
                 </p>
             ) : (
                 <ol>
-                    {leaderboard.map((entry) => (
-                        <li key={entry.rank}>
-                            <span className="head-breaker-rank">
-                                {entry.rank <= 3
-                                    ? ['🥇', '🥈', '🥉'][entry.rank - 1]
-                                    : entry.rank}
-                            </span>
-                            <span className="head-breaker-player-head">
-                                <LeaderboardHead
-                                    imageUrl={entry.headImageUrl}
-                                    accessories={entry.accessories}
-                                />
-                            </span>
-                            <span className="head-breaker-player-details">
-                                <span className="head-breaker-player-name">
-                                    {entry.name}
-                                </span>
-                                <span className="head-breaker-player-badge">
-                                    <span aria-hidden="true">
-                                        {'★'.repeat(entry.badgeStars)}
+                    {leaderboard.map((entry) => {
+                        const movement = movements.get(entry.playerKey) ?? 0;
+
+                        return (
+                            <li key={entry.rank}>
+                                <span className="head-breaker-rank">
+                                    <span>
+                                        {entry.rank <= 3
+                                            ? ['🥇', '🥈', '🥉'][
+                                                  entry.rank - 1
+                                              ]
+                                            : entry.rank}
                                     </span>
-                                    <span>{entry.badgeName}</span>
+                                    {movement !== 0 && (
+                                        <span
+                                            className={`head-breaker-rank-movement ${
+                                                movement > 0 ? 'is-up' : 'is-down'
+                                            }`}
+                                            role="img"
+                                            aria-label={
+                                                movement > 0
+                                                    ? `Naik ${movement} peringkat`
+                                                    : `Turun ${Math.abs(movement)} peringkat`
+                                            }
+                                        >
+                                            {movement > 0 ? (
+                                                <ArrowUp
+                                                    size={9}
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <ArrowDown
+                                                    size={9}
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+                                            <span>{Math.abs(movement)}</span>
+                                        </span>
+                                    )}
                                 </span>
-                                <span className="head-breaker-player-level">
-                                    {entry.highestLevel >= 3
-                                        ? 'pernah mencoba level 3'
-                                        : entry.highestLevel === 2
-                                          ? 'hanya sampai level 2'
-                                          : 'hanya di level 1 kemampuanku'}
+                                <span className="head-breaker-player-head">
+                                    <LeaderboardHead
+                                        imageUrl={entry.headImageUrl}
+                                        accessories={entry.accessories}
+                                    />
                                 </span>
-                            </span>
-                            <strong>{entry.score}</strong>
-                        </li>
-                    ))}
+                                <span className="head-breaker-player-details">
+                                    <span className="head-breaker-player-name">
+                                        {entry.name}
+                                    </span>
+                                    <span className="head-breaker-player-badge">
+                                        <span aria-hidden="true">
+                                            {'★'.repeat(entry.badgeStars)}
+                                        </span>
+                                        <span>{entry.badgeName}</span>
+                                    </span>
+                                    {entry.highestLevel !== null && (
+                                        <span className="head-breaker-player-level">
+                                            {entry.highestLevel >= 3
+                                                ? 'pernah mencoba level 3'
+                                                : entry.highestLevel === 2
+                                                  ? 'hanya sampai level 2'
+                                                  : 'hanya di level 1 kemampuanku'}
+                                        </span>
+                                    )}
+                                </span>
+                                <strong>{entry.score}</strong>
+                            </li>
+                        );
+                    })}
                 </ol>
             )}
             {error && (
@@ -3215,6 +3288,75 @@ function RewardOptionsAdminCard({ options }: { options: RewardOption[] }) {
     );
 }
 
+function HeadBreakerCheatAdminCard({ enabled }: { enabled: boolean }) {
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState('');
+
+    function toggleCheat() {
+        if (saving) return;
+        setSaving(true);
+        setMessage('');
+        router.patch(
+            '/admin/head-breaker/cheat',
+            { enabled: !enabled },
+            {
+                preserveScroll: true,
+                onSuccess: () =>
+                    setMessage(
+                        enabled
+                            ? 'Cheat berhasil dinonaktifkan.'
+                            : 'Cheat berhasil diaktifkan.',
+                    ),
+                onError: () =>
+                    setMessage('Pengaturan cheat gagal disimpan.'),
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    return (
+        <section className="head-breaker-card head-breaker-cheat-settings">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">
+                        PENGATURAN GAME
+                    </span>
+                    <h2>Fungsi cheat</h2>
+                </div>
+                <Gamepad2 size={19} />
+            </div>
+            <p>
+                Saat aktif, tap kanvas 10 kali untuk mengubah panjang paddle.
+            </p>
+            <div className="head-breaker-cheat-control">
+                <strong>{enabled ? 'Aktif' : 'Nonaktif'}</strong>
+                <button
+                    className={
+                        enabled
+                            ? 'head-breaker-secondary'
+                            : 'head-breaker-primary'
+                    }
+                    type="button"
+                    aria-pressed={enabled}
+                    disabled={saving}
+                    onClick={toggleCheat}
+                >
+                    {saving
+                        ? 'Menyimpan…'
+                        : enabled
+                          ? 'Nonaktifkan'
+                          : 'Aktifkan'}
+                </button>
+            </div>
+            {message && (
+                <p className="head-breaker-message" role="status">
+                    {message}
+                </p>
+            )}
+        </section>
+    );
+}
+
 function RescueQuestionsAdminCard({
     questions,
 }: {
@@ -3373,6 +3515,7 @@ function RescueQuestionsAdminCard({
 export default function HeadBreaker({
     bestScore,
     canManageCharacter,
+    cheatEnabled: initialCheatEnabled,
     characters: initialCharacters,
     headImageUrl,
     accessories: initialAccessories,
@@ -3421,6 +3564,7 @@ export default function HeadBreaker({
     const [finished, setFinished] = useState(false);
     const [score, setScore] = useState(0);
     const [savingScore, setSavingScore] = useState(false);
+    const [cheatEnabled, setCheatEnabled] = useState(initialCheatEnabled);
     const [scoreMessage, setScoreMessage] = useState('');
     const [scoreSaved, setScoreSaved] = useState(false);
     const [rescueChallenge, setRescueChallenge] =
@@ -3437,7 +3581,7 @@ export default function HeadBreaker({
     const rescueScoreRef = useRef(0);
     const rescueChancesUsedRef = useRef(0);
     const level3AttemptsUsedRef = useRef(0);
-    const levelTrackingRef = useRef(1);
+    const levelTrackingRef = useRef(0);
     const resumeGameRef = useRef<((score: number) => void) | null>(null);
     const rescueExpiredRef = useRef(false);
     const [pendingHead, setPendingHead] = useState<File | null>(null);
@@ -3484,6 +3628,10 @@ export default function HeadBreaker({
     }, [gamePaused, playing]);
 
     useEffect(() => setCharacterImageUrl(headImageUrl), [headImageUrl]);
+    useEffect(
+        () => setCheatEnabled(initialCheatEnabled),
+        [initialCheatEnabled],
+    );
     useEffect(
         () => setCharacterAccessories(initialAccessories),
         [initialAccessories],
@@ -3656,7 +3804,8 @@ export default function HeadBreaker({
         }
         if (
             auth.user?.role === 'peserta' &&
-            (nextLevel === 2 || nextLevel === 3)
+            nextLevel >= 1 &&
+            nextLevel <= 3
         ) {
             void recordLevelReached(nextLevel);
         }
@@ -4369,7 +4518,21 @@ export default function HeadBreaker({
     }, [answeringRescue, gameOver, rescueChallenge]);
 
     const [leaderboardState, setLeaderboardState] = useState(leaderboard);
-    useEffect(() => setLeaderboardState(leaderboard), [leaderboard]);
+    const [rankMovements, setRankMovements] = useState<Map<string, number>>(
+        () => new Map(),
+    );
+    const rankPositionsRef = useRef(
+        new Map(leaderboard.map((entry) => [entry.playerKey, entry.rank])),
+    );
+    const rankMovementsRef = useRef(new Map<string, number>());
+    useEffect(() => {
+        setLeaderboardState(leaderboard);
+        rankPositionsRef.current = new Map(
+            leaderboard.map((entry) => [entry.playerKey, entry.rank]),
+        );
+        rankMovementsRef.current = new Map();
+        setRankMovements(new Map());
+    }, [leaderboard]);
     useEffect(() => {
         let controller: AbortController | null = null;
         async function refreshLeaderboard() {
@@ -4390,9 +4553,36 @@ export default function HeadBreaker({
                     throw new Error('Data game belum valid.');
                 }
                 if (!request.signal.aborted) {
+                    const nextRanks = new Map<string, number>();
+                    const nextMovements = new Map<string, number>();
+                    for (const entry of data.leaderboard) {
+                        const previousRank = rankPositionsRef.current.get(
+                            entry.playerKey,
+                        );
+                        const previousMovement =
+                            rankMovementsRef.current.get(entry.playerKey);
+                        if (previousRank !== undefined) {
+                            if (previousRank !== entry.rank) {
+                                nextMovements.set(
+                                    entry.playerKey,
+                                    previousRank - entry.rank,
+                                );
+                            } else if (previousMovement !== undefined) {
+                                nextMovements.set(
+                                    entry.playerKey,
+                                    previousMovement,
+                                );
+                            }
+                        }
+                        nextRanks.set(entry.playerKey, entry.rank);
+                    }
+                    rankPositionsRef.current = nextRanks;
+                    rankMovementsRef.current = nextMovements;
+                    setRankMovements(nextMovements);
                     setLeaderboardState(data.leaderboard);
                     setCharacters(data.characters);
                     setCustomAccessories(data.customAccessories);
+                    setCheatEnabled(data.cheatEnabled);
                     setCharacterImageUrl(data.headImageUrl);
                     setSelectedCharacterId(data.selectedCharacterId);
                     setLeaderboardError('');
@@ -4439,6 +4629,9 @@ export default function HeadBreaker({
         ) {
             setLevel3SelectionOpen(true);
             return;
+        }
+        if (auth.user?.role === 'peserta') {
+            void recordLevelReached(startLevel);
         }
         setPlaying(true);
     }
@@ -4655,6 +4848,7 @@ export default function HeadBreaker({
                                 <ArkanoidCanvas
                                     playing={playing}
                                     paused={gamePaused}
+                                    cheatEnabled={cheatEnabled}
                                     startLevel={
                                         playing || levelTransitionPending
                                             ? level
@@ -5092,12 +5286,18 @@ export default function HeadBreaker({
                                 />
                             )}
                             {canManageCharacter && (
+                                <HeadBreakerCheatAdminCard
+                                    enabled={cheatEnabled}
+                                />
+                            )}
+                            {canManageCharacter && (
                                 <RescueQuestionsAdminCard
                                     questions={rescueQuestions}
                                 />
                             )}
                             <LeaderboardCard
                                 leaderboard={leaderboardState}
+                                movements={rankMovements}
                                 error={leaderboardError}
                             />
                         </aside>
@@ -5317,6 +5517,7 @@ export default function HeadBreaker({
                     </DialogDescription>
                     <LeaderboardCard
                         leaderboard={leaderboardState}
+                        movements={rankMovements}
                         error={leaderboardError}
                     />
                 </DialogContent>
@@ -5379,6 +5580,9 @@ export default function HeadBreaker({
                     )}
                     {canManageCharacter && (
                         <RewardOptionsAdminCard options={rewardOptions} />
+                    )}
+                    {canManageCharacter && (
+                        <HeadBreakerCheatAdminCard enabled={cheatEnabled} />
                     )}
                     {canManageCharacter && (
                         <RescueQuestionsAdminCard questions={rescueQuestions} />
