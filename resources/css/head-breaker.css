@@ -258,6 +258,53 @@
     touch-action: none;
 }
 
+.head-breaker-canvas-wrap {
+    position: relative;
+    width: 100%;
+}
+
+.head-breaker-level3-help {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 4;
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    color: #fffefa;
+    background: rgba(13, 67, 44, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 12px;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.24);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.head-breaker-level3-help small {
+    display: grid;
+    min-width: 20px;
+    height: 20px;
+    place-items: center;
+    color: #214a36;
+    background: #f4c96b;
+    border-radius: 999px;
+    font-size: 10px;
+}
+
+.head-breaker-level3-help:disabled {
+    opacity: 0.58;
+    cursor: not-allowed;
+}
+
+.head-breaker-level3-help:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
 .head-breaker-pause-toggle {
     position: absolute;
     top: 12px;

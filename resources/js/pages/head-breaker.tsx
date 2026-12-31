@@ -304,6 +304,11 @@ const LEVEL_3_DURATION_SECONDS = 180;
 const LEVEL_3_ATTEMPTS_PER_GAME = 2;
 const LEVEL_3_MAX_SPEED_MULTIPLIER = 1.75;
 const LEVEL_3_RETRY_SCORE = 1000;
+const LEVEL_3_HELP_USES = 5;
+const LEVEL_3_HELP_COST = 100;
+const LEVEL_3_HELP_DURATION_SECONDS = 7;
+const LEVEL_3_HELP_PADDLE_MULTIPLIER = 5.5;
+const LEVEL_3_HELP_MAX_PADDLE_WIDTH_RATIO = 0.92;
 const COIN_SCORE = 50;
 const NOTE_SCORE = 200;
 const COIN_MIN_SPAWN_SECONDS = 8;
@@ -723,6 +728,10 @@ function ArkanoidCanvas({
     onLevel3SelectionRequest: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const level3HelpActivationRef = useRef<(() => boolean) | null>(null);
+    const [level3HelpUsesRemaining, setLevel3HelpUsesRemaining] =
+        useState(LEVEL_3_HELP_USES);
+    const [level3GameStarted, setLevel3GameStarted] = useState(false);
     const cheatEnabledRef = useRef(cheatEnabled);
     const pausedRef = useRef(paused);
     const onGameOverRef = useRef(onGameOver);
@@ -858,6 +867,8 @@ function ArkanoidCanvas({
         let gameHeight = bounds.height || GAME_HEIGHT;
         let ballRadius = Math.max(20, Math.min(28, gameWidth * 0.031));
         let paddleWidth = getPaddleWidth(gameWidth, initialScore);
+        let level3HelpUses = LEVEL_3_HELP_USES;
+        let level3HelpPaddleUntil = 0;
         let paddleCheatTapCount = 0;
         let paddleFullWidthCheat = false;
         let paddleHeight = Math.max(12, Math.min(16, gameWidth * 0.018));
@@ -959,6 +970,32 @@ function ArkanoidCanvas({
         let nextPowerUpMove = 6;
         let elapsedGameTime = 0;
         let bricks: LevelBrick[] = [];
+
+        if (startLevel === 3) {
+            setLevel3HelpUsesRemaining(LEVEL_3_HELP_USES);
+            setLevel3GameStarted(false);
+        }
+
+        const activateLevel3Help = () => {
+            if (
+                level !== 3 ||
+                state.waitingForLaunch ||
+                state.score < LEVEL_3_HELP_COST ||
+                level3HelpUses <= 0
+            ) {
+                return false;
+            }
+
+            state.score -= LEVEL_3_HELP_COST;
+            level3HelpUses -= 1;
+            level3HelpPaddleUntil =
+                Math.max(elapsedGameTime, level3HelpPaddleUntil) +
+                LEVEL_3_HELP_DURATION_SECONDS;
+            setLevel3HelpUsesRemaining(level3HelpUses);
+            onScoreChangeRef.current(state.score);
+            return true;
+        };
+        level3HelpActivationRef.current = activateLevel3Help;
 
         function positionOverBricks(
             x: number,
@@ -1407,6 +1444,7 @@ function ArkanoidCanvas({
             if (!ball) return;
 
             state.waitingForLaunch = false;
+            if (level === 3) setLevel3GameStarted(true);
             ball.x = state.paddleX;
             ball.y = paddleY - getBallRadius(ball);
             ball.vx = gameWidth * 0.18;
@@ -1926,6 +1964,20 @@ function ArkanoidCanvas({
             previousTime = time;
             elapsedGameTime += elapsed;
 
+            if (level === 3) {
+                const normalPaddleWidth = paddleFullWidthCheat
+                    ? gameWidth
+                    : getPaddleWidth(gameWidth, state.score);
+                paddleWidth =
+                    elapsedGameTime < level3HelpPaddleUntil
+                        ? Math.min(
+                              gameWidth * LEVEL_3_HELP_MAX_PADDLE_WIDTH_RATIO,
+                              normalPaddleWidth *
+                                  LEVEL_3_HELP_PADDLE_MULTIPLIER,
+                          )
+                        : normalPaddleWidth;
+            }
+
             if (
                 rupiahReward.active &&
                 elapsedGameTime >= rupiahReward.expiresAt
@@ -2443,6 +2495,7 @@ function ArkanoidCanvas({
         animationFrame = window.requestAnimationFrame(frame);
 
         return () => {
+            level3HelpActivationRef.current = null;
             gameCanvas.removeEventListener(
                 'pointerdown',
                 handleCanvasPointerDown,
@@ -2458,13 +2511,35 @@ function ArkanoidCanvas({
     }, [playing, startLevel]);
 
     return (
-        <canvas
-            ref={canvasRef}
-            className="head-breaker-canvas"
-            width={GAME_WIDTH}
-            height={GAME_HEIGHT}
-            aria-label="Arena Kapalo Batu. Gerakkan paddle dengan tombol panah atau geser di arena."
-        />
+        <div className="head-breaker-canvas-wrap">
+            {startLevel === 3 && (
+                <button
+                    className="head-breaker-level3-help"
+                    type="button"
+                    aria-label={`Pakai bantuan papan. Sisa ${level3HelpUsesRemaining} kali, biaya 100 poin`}
+                    title="Papan memanjang 7 detik, biaya 100 poin"
+                    disabled={
+                        !playing ||
+                        paused ||
+                        !level3GameStarted ||
+                        initialScore < LEVEL_3_HELP_COST ||
+                        level3HelpUsesRemaining === 0
+                    }
+                    onClick={() => level3HelpActivationRef.current?.()}
+                >
+                    <span aria-hidden="true">🛟</span>
+                    <span>Bantuan</span>
+                    <small>{level3HelpUsesRemaining}×</small>
+                </button>
+            )}
+            <canvas
+                ref={canvasRef}
+                className="head-breaker-canvas"
+                width={GAME_WIDTH}
+                height={GAME_HEIGHT}
+                aria-label="Arena Kapalo Batu. Gerakkan paddle dengan tombol panah atau geser di arena."
+            />
+        </div>
     );
 }
 
