@@ -3941,6 +3941,7 @@ export default function HeadBreaker({
     );
     const [levelComplete, setLevelComplete] = useState(false);
     const [rewardDialogOpen, setRewardDialogOpen] = useState(false);
+    const [rewardPreviewMode, setRewardPreviewMode] = useState(false);
     const [rewardRevealSlot, setRewardRevealSlot] = useState<number | null>(
         null,
     );
@@ -4332,7 +4333,8 @@ export default function HeadBreaker({
         setRewardWinnerPosition(null);
         setRewardEligibilityChecked(false);
         setRewardEligibilityError('');
-        setRewardDialogOpen(!canManageCharacter);
+        setRewardPreviewMode(canManageCharacter);
+        setRewardDialogOpen(true);
         if (!canManageCharacter) {
             void registerGameCompletion();
         }
@@ -5848,31 +5850,39 @@ export default function HeadBreaker({
             <Dialog
                 open={rewardDialogOpen}
                 onOpenChange={(open) => {
-                    if (open || rewardClaim) setRewardDialogOpen(open);
+                    if (open || rewardClaim || rewardPreviewMode) {
+                        setRewardDialogOpen(open);
+                    }
                 }}
             >
                 <DialogContent className="head-breaker-reward-dialog">
                     <DialogTitle>
-                        {rewardClaim
-                            ? 'Hadiahmu'
-                            : rewardWinnerPosition !== null
-                              ? 'Kamu masuk 3 pemenang pertama!'
-                              : 'Level 3 selesai!'}
+                        {rewardPreviewMode
+                            ? 'Pratinjau Hadiah'
+                            : rewardClaim
+                              ? 'Hadiahmu'
+                              : rewardWinnerPosition !== null
+                                ? 'Kamu masuk 3 pemenang pertama!'
+                                : 'Level 3 selesai!'}
                     </DialogTitle>
                     <DialogDescription>
-                        {rewardClaim
-                            ? 'Pilihan hadiahmu sudah tercatat. Admin akan memberikan hadiah ini.'
-                            : checkingRewardEligibility
-                              ? 'Mengecek urutan penyelesaian game...'
-                              : rewardEligibilityError
-                                ? 'Hasil permainan belum dapat diperiksa.'
-                                : rewardWinnerPosition !== null
-                                  ? `Kamu pemenang ke-${rewardWinnerPosition}. Pilih satu kartu tertutup untuk membuka hadiah.`
-                                  : rewardEligibilityChecked
-                                    ? 'Hadiah hanya untuk tiga peserta pertama yang menyelesaikan semua level.'
-                                    : 'Mengecek kelayakan hadiah...'}
+                        {rewardPreviewMode
+                            ? 'Mode pratinjau admin. Pilih satu kartu untuk melihat isinya; pilihan ini tidak mengklaim hadiah.'
+                            : rewardClaim
+                              ? 'Pilihan hadiahmu sudah tercatat. Admin akan memberikan hadiah ini.'
+                              : checkingRewardEligibility
+                                ? 'Mengecek urutan penyelesaian game...'
+                                : rewardEligibilityError
+                                  ? 'Hasil permainan belum dapat diperiksa.'
+                                  : rewardWinnerPosition !== null
+                                    ? `Kamu pemenang ke-${rewardWinnerPosition}. Pilih satu kartu tertutup untuk membuka hadiah.`
+                                    : rewardEligibilityChecked
+                                      ? 'Hadiah hanya untuk tiga peserta pertama yang menyelesaikan semua level.'
+                                      : 'Mengecek kelayakan hadiah...'}
                     </DialogDescription>
-                    {(rewardClaim || rewardWinnerPosition !== null) && (
+                    {(rewardPreviewMode ||
+                        rewardClaim ||
+                        rewardWinnerPosition !== null) && (
                         <div className="head-breaker-reward-grid">
                             {rewardOptions.map((option, index) => {
                                 const revealedSlot =
@@ -5903,7 +5913,15 @@ export default function HeadBreaker({
                                             claimingReward ||
                                             savingScore
                                         }
-                                        onClick={() => claimReward(option.slot)}
+                                        onClick={() => {
+                                            if (rewardPreviewMode) {
+                                                setRewardRevealSlot(
+                                                    option.slot,
+                                                );
+                                            } else {
+                                                claimReward(option.slot);
+                                            }
+                                        }}
                                     >
                                         {revealed && option.imageUrl ? (
                                             <img src={option.imageUrl} alt="" />
