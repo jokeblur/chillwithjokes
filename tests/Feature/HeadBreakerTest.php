@@ -316,7 +316,8 @@ class HeadBreakerTest extends TestCase
         $players = [
             ['name' => 'Immortal', 'score' => 1600, 'reached' => null, 'ranked' => null, 'completed' => true],
             ['name' => 'Legend', 'score' => 1500, 'reached' => null, 'ranked' => $now, 'completed' => false],
-            ['name' => 'Pro', 'score' => 1400, 'reached' => $now, 'ranked' => null, 'completed' => false],
+            ['name' => 'Pro', 'score' => 1401, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuExact', 'score' => 1400, 'reached' => $now, 'ranked' => null, 'completed' => false],
             ['name' => 'CupuHigh', 'score' => 1399, 'reached' => $now, 'ranked' => $now, 'completed' => false],
             ['name' => 'CupuLow', 'score' => 500, 'reached' => null, 'ranked' => null, 'completed' => false],
             ['name' => 'Nubie', 'score' => 499, 'reached' => null, 'ranked' => null, 'completed' => false],
@@ -356,8 +357,9 @@ class HeadBreakerTest extends TestCase
             ->assertJsonPath('leaderboard.2.badgeName', 'PRO PLAYER')
             ->assertJsonPath('leaderboard.3.badgeStars', 2)
             ->assertJsonPath('leaderboard.4.badgeStars', 2)
-            ->assertJsonPath('leaderboard.5.badgeStars', 1)
-            ->assertJsonPath('leaderboard.5.badgeName', 'NUBIEEE');
+            ->assertJsonPath('leaderboard.5.badgeStars', 2)
+            ->assertJsonPath('leaderboard.6.badgeStars', 1)
+            ->assertJsonPath('leaderboard.6.badgeName', 'NUBIEEE');
     }
 
     public function test_players_can_claim_only_one_head_breaker_reward(): void

@@ -760,7 +760,6 @@ class HeadBreakerController extends Controller
                 $badge = $this->leaderboardBadge(
                     (int) $player->best_score,
                     $hasEverRankedFirst,
-                    $player->reached_level_three_at !== null,
                     $player->completed_level_three_id !== null,
                 );
 
@@ -790,7 +789,6 @@ class HeadBreakerController extends Controller
     private function leaderboardBadge(
         int $score,
         bool $hasEverRankedFirst,
-        bool $hasReachedLevelThree,
         bool $completedLevelThree,
     ): array {
         if ($completedLevelThree) {
@@ -805,7 +803,7 @@ class HeadBreakerController extends Controller
         if ($hasEverRankedFirst) {
             return ['stars' => 4, 'name' => 'LEGEND'];
         }
-        if ($hasReachedLevelThree) {
+        if ($score > 1400) {
             return ['stars' => 3, 'name' => 'PRO PLAYER'];
         }
 
