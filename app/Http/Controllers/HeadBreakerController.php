@@ -39,6 +39,8 @@ class HeadBreakerController extends Controller
             $characters,
             $player?->character_id === null ? null : (int) $player->character_id,
         );
+        $customAccessories = $this->customAccessoryOptions();
+        $customAccessoryLookup = $this->customAccessoryLookup($customAccessories);
         $rewardClaim = DB::table('head_breaker_reward_claims')
             ->where('user_id', $user->id)
             ->first(['reward_slot', 'reward', 'fulfilled_at']);
@@ -47,7 +49,12 @@ class HeadBreakerController extends Controller
             'bestScore' => (int) ($player->best_score ?? 0),
             'characters' => $characters,
             'headImageUrl' => $selectedCharacter['imageUrl'] ?? null,
-            'leaderboard' => $this->leaderboard(),
+            'accessories' => $this->decodeAccessories(
+                is_string($player->accessories ?? null) ? $player->accessories : null,
+                $customAccessoryLookup,
+            ),
+            'customAccessories' => $customAccessories,
+            'leaderboard' => $this->leaderboard($customAccessoryLookup),
             'canManageCharacter' => $user->can('manage-trip'),
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
             'rewardOptions' => $this->rewardOptions(),
@@ -253,10 +260,21 @@ class HeadBreakerController extends Controller
         return to_route('head-breaker.index');
     }
 
+    public function recordLevelThreeReached(Request $request): JsonResponse
+    {
+        $user = $this->user($request);
+        abort_unless($user->role === 'peserta', 403);
+        $this->markLevelThreeReached($user);
+
+        return response()->json(['recorded' => true])
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function completeGame(Request $request): JsonResponse
     {
         $user = $this->user($request);
         abort_unless($user->role === 'peserta', 403);
+        $this->markLevelThreeReached($user);
 
         $completion = DB::transaction(function () use ($user): array {
             $lock = DB::table('head_breaker_reward_options')
@@ -436,20 +454,107 @@ class HeadBreakerController extends Controller
         $user = $this->user($request);
         $player = DB::table('head_breaker_players')
             ->where('user_id', $user->id)
-            ->first(['character_id']);
+            ->first(['character_id', 'accessories']);
         $characters = $this->characters();
         $selectedCharacter = $this->selectedCharacter(
             $characters,
             $player?->character_id === null ? null : (int) $player->character_id,
         );
+        $customAccessories = $this->customAccessoryOptions();
+        $customAccessoryLookup = $this->customAccessoryLookup($customAccessories);
 
         return response()->json([
             'characters' => $characters,
-            'leaderboard' => $this->leaderboard(),
+            'leaderboard' => $this->leaderboard($customAccessoryLookup),
             'headImageUrl' => $selectedCharacter['imageUrl'] ?? null,
             'selectedCharacterId' => $selectedCharacter['id'] ?? null,
+            'accessories' => $this->decodeAccessories(
+                is_string($player->accessories ?? null) ? $player->accessories : null,
+                $customAccessoryLookup,
+            ),
+            'customAccessories' => $customAccessories,
         ])
             ->header('Cache-Control', 'no-store');
+    }
+
+    public function saveAccessories(Request $request): RedirectResponse
+    {
+        $validAccessoryTypes = array_merge(
+            ['flower', 'glasses', 'mustache', 'crown'],
+            DB::table('head_breaker_accessory_options')
+                ->orderBy('id')
+                ->pluck('id')
+                ->map(fn ($id): string => 'custom-'.(int) $id)
+                ->all(),
+        );
+        $data = $request->validate([
+            'accessories' => ['present', 'array', 'max:4'],
+            'accessories.*' => ['required', 'array:type,x,y,color,scale,rotation'],
+            'accessories.*.type' => [
+                'required',
+                'string',
+                'distinct:strict',
+                Rule::in($validAccessoryTypes),
+            ],
+            'accessories.*.x' => ['required', 'numeric', 'min:13', 'max:87'],
+            'accessories.*.y' => ['required', 'numeric', 'min:13', 'max:87'],
+            'accessories.*.color' => ['required', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'accessories.*.scale' => ['required', 'numeric', 'min:50', 'max:200'],
+            'accessories.*.rotation' => ['required', 'numeric', 'min:-180', 'max:180'],
+        ]);
+        $user = $this->user($request);
+        $now = now();
+
+        DB::table('head_breaker_players')->insertOrIgnore([
+            'user_id' => $user->id,
+            'best_score' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('head_breaker_players')->where('user_id', $user->id)->update([
+            'accessories' => json_encode($data['accessories'], JSON_THROW_ON_ERROR),
+            'updated_at' => $now,
+        ]);
+
+        return to_route('head-breaker.index')->with('status', 'Aksesori karakter berhasil disimpan.');
+    }
+
+    public function storeAccessory(Request $request): RedirectResponse
+    {
+        Gate::authorize('manage-trip');
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:60', 'regex:/[^\s\p{Z}]/u'],
+            'image' => [
+                'required',
+                'image',
+                'mimes:png',
+                'max:2048',
+                'dimensions:min_width=32,min_height=32,max_width=512,max_height=512',
+            ],
+        ]);
+        $path = $data['image']->store('head-breaker/accessories', 'local');
+        if ($path === false) {
+            throw new RuntimeException('Gambar aksesori gagal disimpan. Periksa penyimpanan server.');
+        }
+
+        try {
+            DB::table('head_breaker_accessory_options')->insert([
+                'name' => trim($data['name']),
+                'image_path' => $path,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (Throwable $exception) {
+            if (! Storage::disk('local')->delete($path)) {
+                Log::error('Gambar aksesori gagal dibersihkan setelah penyimpanan database gagal.', [
+                    'exception_type' => $exception::class,
+                ]);
+            }
+
+            throw $exception;
+        }
+
+        return to_route('head-breaker.index')->with('status', 'Atribut karakter baru berhasil ditambahkan.');
     }
 
     public function saveHead(Request $request): RedirectResponse
@@ -591,10 +696,24 @@ class HeadBreakerController extends Controller
         ]);
     }
 
+    public function accessoryImage(int $accessory): StreamedResponse
+    {
+        $path = DB::table('head_breaker_accessory_options')
+            ->where('id', $accessory)
+            ->value('image_path');
+        abort_unless(is_string($path) && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path, null, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     /**
-     * @return list<array{rank: int, name: string, score: int, headImageUrl: string|null}>
+     * @param  array<int, array{id: int, name: string, imageUrl: string}>  $customAccessoryLookup
+     * @return list<array{rank: int, name: string, score: int, badgeStars: int, badgeName: string, headImageUrl: string|null, accessories: list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>}>
      */
-    private function leaderboard(): array
+    private function leaderboard(array $customAccessoryLookup): array
     {
         $defaultCharacter = DB::table('head_breaker_characters')
             ->orderBy('id')
@@ -603,6 +722,7 @@ class HeadBreakerController extends Controller
         $leaderboard = DB::table('head_breaker_players as players')
             ->join('users', 'users.id', '=', 'players.user_id')
             ->leftJoin('head_breaker_characters as characters', 'characters.id', '=', 'players.character_id')
+            ->leftJoin('head_breaker_game_completions as completions', 'completions.user_id', '=', 'players.user_id')
             ->where('players.best_score', '>', 0)
             ->where('users.is_approved', true)
             ->where('users.is_active', true)
@@ -617,25 +737,209 @@ class HeadBreakerController extends Controller
                 'users.name',
                 'players.best_score',
                 'players.character_id',
+                'players.accessories',
+                'players.reached_level_three_at',
+                'players.ranked_first_at',
                 'characters.updated_at as character_updated_at',
+                'completions.id as completed_level_three_id',
             ])
             ->values()
-            ->map(function (object $player, int $index) use ($defaultCharacter): array {
+            ->map(function (object $player, int $index) use ($defaultCharacter, $customAccessoryLookup): array {
                 $characterId = $player->character_id ?? $defaultCharacter?->id;
                 $updatedAt = $player->character_updated_at ?? $defaultCharacter?->updated_at;
+                $hasEverRankedFirst = $index === 0 || $player->ranked_first_at !== null;
+                if ($index === 0 && $player->ranked_first_at === null) {
+                    DB::table('head_breaker_players')
+                        ->where('user_id', $player->user_id)
+                        ->whereNull('ranked_first_at')
+                        ->update([
+                            'ranked_first_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                }
+                $badge = $this->leaderboardBadge(
+                    (int) $player->best_score,
+                    $hasEverRankedFirst,
+                    $player->reached_level_three_at !== null,
+                    $player->completed_level_three_id !== null,
+                );
 
                 return [
                     'rank' => $index + 1,
                     'name' => (string) $player->name,
                     'score' => (int) $player->best_score,
+                    'badgeStars' => $badge['stars'],
+                    'badgeName' => $badge['name'],
                     'headImageUrl' => $characterId === null
                         ? null
                         : $this->characterImageUrl((int) $characterId, $updatedAt),
+                    'accessories' => $this->decodeAccessories(
+                        is_string($player->accessories) ? $player->accessories : null,
+                        $customAccessoryLookup,
+                    ),
                 ];
             })
             ->all();
 
         return array_values($leaderboard);
+    }
+
+    /**
+     * @return array{stars: int, name: string}
+     */
+    private function leaderboardBadge(
+        int $score,
+        bool $hasEverRankedFirst,
+        bool $hasReachedLevelThree,
+        bool $completedLevelThree,
+    ): array {
+        if ($completedLevelThree) {
+            return ['stars' => 5, 'name' => 'IMMORTAL PLAYER'];
+        }
+        if ($score < 500) {
+            return ['stars' => 1, 'name' => 'NUBIEEE'];
+        }
+        if ($score < 1400) {
+            return ['stars' => 2, 'name' => 'CUPU'];
+        }
+        if ($hasEverRankedFirst) {
+            return ['stars' => 4, 'name' => 'LEGEND'];
+        }
+        if ($hasReachedLevelThree) {
+            return ['stars' => 3, 'name' => 'PRO PLAYER'];
+        }
+
+        return ['stars' => 2, 'name' => 'CUPU'];
+    }
+
+    /**
+     * @param  array<int, array{id: int, name: string, imageUrl: string}>  $customAccessoryLookup
+     * @return list<array{type: string, label: string, imageUrl: string|null, x: int|float, y: int|float, color: string, scale: int|float, rotation: int|float}>
+     */
+    private function decodeAccessories(?string $json, array $customAccessoryLookup = []): array
+    {
+        if ($json === null || $json === '') {
+            return [];
+        }
+
+        $accessories = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+
+        if (! is_array($accessories)) {
+            throw new \UnexpectedValueException('Data aksesori karakter tidak valid.');
+        }
+
+        $validAccessories = [];
+        $builtInLabels = [
+            'flower' => 'Bunga',
+            'glasses' => 'Kacamata',
+            'mustache' => 'Kumis',
+            'crown' => 'Mahkota',
+        ];
+        foreach ($accessories as $accessory) {
+            $type = is_array($accessory) ? ($accessory['type'] ?? null) : null;
+            $label = is_string($type) ? ($builtInLabels[$type] ?? null) : null;
+            $imageUrl = null;
+            if (
+                $label === null &&
+                is_string($type) &&
+                preg_match('/^custom-(\d+)$/', $type, $matches) === 1
+            ) {
+                $customAccessory = $customAccessoryLookup[(int) $matches[1]] ?? null;
+                if (! is_array($customAccessory)) {
+                    throw new \UnexpectedValueException('Atribut karakter tersimpan tidak ditemukan.');
+                }
+                $label = $customAccessory['name'];
+                $imageUrl = $customAccessory['imageUrl'];
+            }
+
+            if (
+                ! is_array($accessory) ||
+                ! is_string($type) ||
+                $label === null ||
+                ! is_numeric($accessory['x'] ?? null) ||
+                $accessory['x'] < 13 ||
+                $accessory['x'] > 87 ||
+                ! is_numeric($accessory['y'] ?? null) ||
+                $accessory['y'] < 13 ||
+                $accessory['y'] > 87 ||
+                ! is_numeric($accessory['scale'] ?? 100) ||
+                ($accessory['scale'] ?? 100) < 50 ||
+                ($accessory['scale'] ?? 100) > 200 ||
+                ! is_numeric($accessory['rotation'] ?? 0) ||
+                ($accessory['rotation'] ?? 0) < -180 ||
+                ($accessory['rotation'] ?? 0) > 180 ||
+                ! is_string($accessory['color'] ?? null) ||
+                preg_match('/^#[0-9A-Fa-f]{6}$/', $accessory['color']) !== 1
+            ) {
+                throw new \UnexpectedValueException('Data aksesori karakter tidak valid.');
+            }
+
+            $validAccessories[] = [
+                'type' => $type,
+                'label' => $label,
+                'imageUrl' => $imageUrl,
+                'x' => (float) $accessory['x'],
+                'y' => (float) $accessory['y'],
+                'color' => $accessory['color'],
+                'scale' => (float) ($accessory['scale'] ?? 100),
+                'rotation' => (float) ($accessory['rotation'] ?? 0),
+            ];
+        }
+
+        return $validAccessories;
+    }
+
+    /**
+     * @return list<array{id: int, name: string, imageUrl: string}>
+     */
+    private function customAccessoryOptions(): array
+    {
+        return array_values(
+            DB::table('head_breaker_accessory_options')
+                ->orderBy('id')
+                ->get(['id', 'name', 'updated_at'])
+                ->map(fn (object $accessory): array => [
+                    'id' => (int) $accessory->id,
+                    'name' => (string) $accessory->name,
+                    'imageUrl' => route('head-breaker.accessory-image', [
+                        'accessory' => $accessory->id,
+                        'v' => strtotime((string) $accessory->updated_at) ?: 0,
+                    ]),
+                ])
+                ->all(),
+        );
+    }
+
+    /**
+     * @param  list<array{id: int, name: string, imageUrl: string}>  $accessories
+     * @return array<int, array{id: int, name: string, imageUrl: string}>
+     */
+    private function customAccessoryLookup(array $accessories): array
+    {
+        $lookup = [];
+        foreach ($accessories as $accessory) {
+            $lookup[$accessory['id']] = $accessory;
+        }
+
+        return $lookup;
+    }
+
+    private function markLevelThreeReached(User $user): void
+    {
+        $now = now();
+        DB::table('head_breaker_players')->insertOrIgnore([
+            'user_id' => $user->id,
+            'best_score' => 0,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        DB::table('head_breaker_players')
+            ->where('user_id', $user->id)
+            ->whereNull('reached_level_three_at')
+            ->update([
+                'reached_level_three_at' => $now,
+                'updated_at' => $now,
+            ]);
     }
 
     /**

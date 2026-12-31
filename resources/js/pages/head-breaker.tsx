@@ -19,7 +19,9 @@ import {
     useEffect,
     useRef,
     useState,
+    useId,
     type ChangeEvent,
+    type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
     TripLogo,
@@ -41,7 +43,10 @@ type LeaderboardEntry = {
     rank: number;
     name: string;
     score: number;
+    badgeStars: number;
+    badgeName: string;
     headImageUrl: string | null;
+    accessories: CharacterAccessory[];
 };
 
 type HeadCharacter = {
@@ -49,6 +54,86 @@ type HeadCharacter = {
     name: string;
     imageUrl: string;
 };
+
+type BuiltInAccessoryType = 'flower' | 'glasses' | 'mustache' | 'crown';
+type AccessoryType = BuiltInAccessoryType | `custom-${number}`;
+
+type CharacterAccessory = {
+    type: AccessoryType;
+    label: string;
+    imageUrl: string | null;
+    x: number;
+    y: number;
+    color: string;
+    scale: number;
+    rotation: number;
+};
+
+type AccessoryOption = Omit<CharacterAccessory, 'color'> & {
+    color: string;
+};
+
+type CustomAccessoryOption = {
+    id: number;
+    name: string;
+    imageUrl: string;
+};
+
+const CHARACTER_ACCESSORY_OPTIONS: {
+    type: BuiltInAccessoryType;
+    label: string;
+    color: string;
+    imageUrl: null;
+    x: number;
+    y: number;
+    scale: number;
+    rotation: number;
+}[] = [
+    {
+        type: 'flower',
+        label: 'Bunga',
+        color: '#ef476f',
+        imageUrl: null,
+        x: 76,
+        y: 28,
+        scale: 100,
+        rotation: 0,
+    },
+    {
+        type: 'glasses',
+        label: 'Kacamata',
+        color: '#293241',
+        imageUrl: null,
+        x: 50,
+        y: 48,
+        scale: 100,
+        rotation: 0,
+    },
+    {
+        type: 'mustache',
+        label: 'Kumis',
+        color: '#5b3928',
+        imageUrl: null,
+        x: 50,
+        y: 68,
+        scale: 100,
+        rotation: 0,
+    },
+    {
+        type: 'crown',
+        label: 'Mahkota',
+        color: '#f4b942',
+        imageUrl: null,
+        x: 50,
+        y: 20,
+        scale: 100,
+        rotation: 0,
+    },
+];
+
+function isBuiltInAccessoryType(type: string): type is BuiltInAccessoryType {
+    return CHARACTER_ACCESSORY_OPTIONS.some((option) => option.type === type);
+}
 
 type RewardOption = {
     slot: number;
@@ -85,6 +170,8 @@ type Props = {
     canManageCharacter: boolean;
     characters: HeadCharacter[];
     headImageUrl: string | null;
+    accessories: CharacterAccessory[];
+    customAccessories: CustomAccessoryOption[];
     leaderboard: LeaderboardEntry[];
     selectedCharacterId: number | null;
     rewardOptions: RewardOption[];
@@ -97,8 +184,96 @@ type Props = {
     rescueQuestions: RescueQuestion[];
 };
 
+function isCharacterAccessoryList(
+    value: unknown,
+): value is CharacterAccessory[] {
+    return (
+        Array.isArray(value) &&
+        value.length <= MAX_CHARACTER_ACCESSORIES &&
+        value.every(
+            (accessory) =>
+                typeof accessory === 'object' &&
+                accessory !== null &&
+                'type' in accessory &&
+                typeof accessory.type === 'string' &&
+                (CHARACTER_ACCESSORY_OPTIONS.some(
+                    (option) => option.type === accessory.type,
+                ) ||
+                    /^custom-\d+$/.test(accessory.type)) &&
+                'label' in accessory &&
+                typeof accessory.label === 'string' &&
+                'imageUrl' in accessory &&
+                (typeof accessory.imageUrl === 'string' ||
+                    accessory.imageUrl === null) &&
+                'x' in accessory &&
+                typeof accessory.x === 'number' &&
+                accessory.x >= 13 &&
+                accessory.x <= 87 &&
+                'y' in accessory &&
+                typeof accessory.y === 'number' &&
+                accessory.y >= 13 &&
+                accessory.y <= 87 &&
+                'color' in accessory &&
+                typeof accessory.color === 'string' &&
+                /^#[0-9A-Fa-f]{6}$/.test(accessory.color) &&
+                'scale' in accessory &&
+                typeof accessory.scale === 'number' &&
+                accessory.scale >= 50 &&
+                accessory.scale <= 200 &&
+                'rotation' in accessory &&
+                typeof accessory.rotation === 'number' &&
+                accessory.rotation >= -180 &&
+                accessory.rotation <= 180 &&
+                (accessory.type.startsWith('custom-')
+                    ? typeof accessory.imageUrl === 'string'
+                    : accessory.imageUrl === null),
+        )
+    );
+}
+
+function isCustomAccessoryOptionList(
+    value: unknown,
+): value is CustomAccessoryOption[] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (option) =>
+                typeof option === 'object' &&
+                option !== null &&
+                'id' in option &&
+                typeof option.id === 'number' &&
+                'name' in option &&
+                typeof option.name === 'string' &&
+                'imageUrl' in option &&
+                typeof option.imageUrl === 'string',
+        )
+    );
+}
+
+function accessorySvgDataUrl(accessory: CharacterAccessory): string {
+    if (accessory.imageUrl !== null) return accessory.imageUrl;
+    const color = /^#[0-9A-Fa-f]{6}$/.test(accessory.color)
+        ? accessory.color
+        : '#315d46';
+    if (!isBuiltInAccessoryType(accessory.type)) {
+        return '';
+    }
+    const artworkByType: Record<BuiltInAccessoryType, string> = {
+        flower: `<g fill="${color}"><ellipse cx="50" cy="17" rx="13" ry="20"/><ellipse cx="50" cy="83" rx="13" ry="20"/><ellipse cx="17" cy="50" rx="20" ry="13"/><ellipse cx="83" cy="50" rx="20" ry="13"/><ellipse cx="27" cy="27" rx="13" ry="20" transform="rotate(-45 27 27)"/><ellipse cx="73" cy="27" rx="13" ry="20" transform="rotate(45 73 27)"/><ellipse cx="27" cy="73" rx="13" ry="20" transform="rotate(45 27 73)"/><ellipse cx="73" cy="73" rx="13" ry="20" transform="rotate(-45 73 73)"/></g><circle cx="50" cy="50" r="16" fill="#ffd166"/>`,
+        glasses: `<g fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"><circle cx="28" cy="51" r="19"/><circle cx="72" cy="51" r="19"/><path d="M47 49c2-4 4-4 6 0M8 46H2m96 0h-6"/></g>`,
+        mustache: `<path fill="${color}" d="M50 46c-8-14-21-18-31-10-13 10-13 31 2 39 13 7 24-2 29-14 5 12 16 21 29 14 15-8 15-29 2-39-10-8-23-4-31 10Z"/>`,
+        crown: `<path fill="${color}" d="M8 75 3 28l25 20 22-36 22 36 25-20-5 47H8Zm2 8h80v10H10z"/><circle cx="50" cy="27" r="5" fill="#fff3c4"/>`,
+    };
+    const artwork = artworkByType[accessory.type];
+
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${artwork}</svg>`,
+    )}`;
+}
+
 const GAME_WIDTH = 900;
 const GAME_HEIGHT = 500;
+const MAX_CHARACTER_ACCESSORIES = 4;
 const POINTS_PER_DIFFICULTY_LEVEL = 50;
 const POINTS_PER_PADDLE_SHRINK = 200;
 const SPEED_INCREASE_PER_LEVEL = 0.1;
@@ -146,9 +321,18 @@ function isLeaderboard(value: unknown): value is LeaderboardEntry[] {
                 typeof entry.name === 'string' &&
                 'score' in entry &&
                 typeof entry.score === 'number' &&
+                'badgeStars' in entry &&
+                typeof entry.badgeStars === 'number' &&
+                Number.isInteger(entry.badgeStars) &&
+                entry.badgeStars >= 1 &&
+                entry.badgeStars <= 5 &&
+                'badgeName' in entry &&
+                typeof entry.badgeName === 'string' &&
                 'headImageUrl' in entry &&
                 (typeof entry.headImageUrl === 'string' ||
-                    entry.headImageUrl === null),
+                    entry.headImageUrl === null) &&
+                'accessories' in entry &&
+                isCharacterAccessoryList(entry.accessories),
         )
     );
 }
@@ -173,8 +357,10 @@ function isHeadCharacterList(value: unknown): value is HeadCharacter[] {
 function isLiveGameData(value: unknown): value is {
     characters: HeadCharacter[];
     leaderboard: LeaderboardEntry[];
+    customAccessories: CustomAccessoryOption[];
     headImageUrl: string | null;
     selectedCharacterId: number | null;
+    accessories: CharacterAccessory[];
 } {
     return (
         typeof value === 'object' &&
@@ -183,12 +369,16 @@ function isLiveGameData(value: unknown): value is {
         isHeadCharacterList(value.characters) &&
         'leaderboard' in value &&
         isLeaderboard(value.leaderboard) &&
+        'customAccessories' in value &&
+        isCustomAccessoryOptionList(value.customAccessories) &&
         'headImageUrl' in value &&
         (typeof value.headImageUrl === 'string' ||
             value.headImageUrl === null) &&
         'selectedCharacterId' in value &&
         (typeof value.selectedCharacterId === 'number' ||
-            value.selectedCharacterId === null)
+            value.selectedCharacterId === null) &&
+        'accessories' in value &&
+        isCharacterAccessoryList(value.accessories)
     );
 }
 
@@ -424,6 +614,7 @@ function ArkanoidCanvas({
     initialScore,
     supportCharacterIds,
     headImageUrl,
+    accessories,
     characters,
     selectedCharacterId,
     onGameOver,
@@ -445,6 +636,7 @@ function ArkanoidCanvas({
     initialScore: number;
     supportCharacterIds: number[];
     headImageUrl: string | null;
+    accessories: CharacterAccessory[];
     characters: HeadCharacter[];
     selectedCharacterId: number | null;
     onGameOver: (score: number) => void;
@@ -475,11 +667,16 @@ function ArkanoidCanvas({
     const onLevelCompleteRef = useRef(onLevelComplete);
     const onLevel3SelectionRequestRef = useRef(onLevel3SelectionRequest);
     const headImageRef = useRef<HTMLImageElement | null>(null);
+    const accessoriesRef = useRef(accessories);
+    const accessoryImagesRef = useRef(
+        new Map<AccessoryType, HTMLImageElement>(),
+    );
     const canvasBackgroundRef = useRef<HTMLImageElement | null>(null);
     const bonusHeadImagesRef = useRef<HTMLImageElement[]>([]);
     const supportHeadImagesRef = useRef<HTMLImageElement[]>([]);
 
     onGameOverRef.current = onGameOver;
+    accessoriesRef.current = accessories;
     pausedRef.current = paused;
     onHeadFellRef.current = onHeadFell;
     onScoreChangeRef.current = onScoreChange;
@@ -516,6 +713,22 @@ function ArkanoidCanvas({
             headImageRef.current = null;
         };
     }, [headImageUrl]);
+
+    useEffect(() => {
+        const images = new Map<AccessoryType, HTMLImageElement>();
+        accessoriesRef.current.forEach((accessory) => {
+            const image = new Image();
+            image.src = accessorySvgDataUrl(accessory);
+            images.set(accessory.type, image);
+        });
+        accessoryImagesRef.current = images;
+
+        return () => {
+            if (accessoryImagesRef.current === images) {
+                accessoryImagesRef.current.clear();
+            }
+        };
+    }, [accessories]);
 
     useEffect(() => {
         const otherCharacters = characters.filter(
@@ -1375,6 +1588,36 @@ function ArkanoidCanvas({
                         currentBallRadius * 2,
                         currentBallRadius * 2,
                     );
+                    if (ball.isPlayerBall) {
+                        accessoriesRef.current.forEach((accessory) => {
+                            const image = accessoryImagesRef.current.get(
+                                accessory.type,
+                            );
+                            if (!image?.complete || image.naturalWidth === 0) {
+                                return;
+                            }
+
+                            const size = currentBallRadius * 0.56;
+                            const x =
+                                -currentBallRadius +
+                                (currentBallRadius * 2 * accessory.x) / 100;
+                            const y =
+                                -currentBallRadius +
+                                (currentBallRadius * 2 * accessory.y) / 100;
+                            const scaledSize = size * (accessory.scale / 100);
+                            ctx.save();
+                            ctx.translate(x, y);
+                            ctx.rotate((accessory.rotation * Math.PI) / 180);
+                            ctx.drawImage(
+                                image,
+                                -scaledSize / 2,
+                                -scaledSize / 2,
+                                scaledSize,
+                                scaledSize,
+                            );
+                            ctx.restore();
+                        });
+                    }
                 } else {
                     ctx.fillStyle = '#473323';
                     ctx.font = '36px sans-serif';
@@ -2018,8 +2261,483 @@ function HeadCharacterCard({
     );
 }
 
+function HeadBreakerAccessoryAdminCard() {
+    const id = useId();
+    const [name, setName] = useState('');
+    const [image, setImage] = useState<File | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState('');
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    function submitAccessory() {
+        if (!name.trim() || !image || saving) return;
+
+        setSaving(true);
+        setMessage('');
+        router.post(
+            '/admin/head-breaker/aksesori',
+            { name: name.trim(), image },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    setName('');
+                    setImage(null);
+                    if (inputRef.current) inputRef.current.value = '';
+                    setMessage('Atribut baru berhasil ditambahkan.');
+                },
+                onError: (errors) =>
+                    setMessage(
+                        errors.name ??
+                            errors.image ??
+                            'Atribut gagal ditambahkan.',
+                    ),
+                onNetworkError: () => {
+                    setMessage('Koneksi terputus. Atribut belum ditambahkan.');
+                    return false;
+                },
+                onHttpException: () => {
+                    setMessage(
+                        'Server belum merespons. Atribut belum ditambahkan.',
+                    );
+                    return false;
+                },
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    return (
+        <section className="head-breaker-card">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">KHUSUS ADMIN</span>
+                    <h2>Tambah atribut</h2>
+                </div>
+                <Upload size={19} />
+            </div>
+            <p>
+                Tambahkan aksesori baru yang bisa dipakai semua peserta. Gunakan
+                PNG transparan agar bentuknya menyatu dengan karakter.
+            </p>
+            <label
+                className="head-breaker-name-label"
+                htmlFor={`${id}-accessory-name`}
+            >
+                Nama atribut
+            </label>
+            <input
+                id={`${id}-accessory-name`}
+                className="head-breaker-name-input"
+                type="text"
+                value={name}
+                maxLength={60}
+                placeholder="Contoh: Topi lucu"
+                disabled={saving}
+                onChange={(event) => setName(event.target.value)}
+            />
+            <label
+                className="head-breaker-name-label"
+                htmlFor={`${id}-accessory-image`}
+            >
+                Gambar atribut (PNG)
+            </label>
+            <input
+                ref={inputRef}
+                id={`${id}-accessory-image`}
+                className="head-breaker-accessory-file"
+                type="file"
+                accept="image/png"
+                disabled={saving}
+                onChange={(event) => setImage(event.target.files?.[0] ?? null)}
+            />
+            {image && (
+                <small className="head-breaker-accessory-file-name">
+                    {image.name}
+                </small>
+            )}
+            <button
+                className="head-breaker-primary head-breaker-accessory-save"
+                type="button"
+                disabled={saving || !name.trim() || !image}
+                onClick={submitAccessory}
+            >
+                {saving ? 'Mengunggah…' : 'Simpan atribut'}
+            </button>
+            {message && (
+                <p className="head-breaker-message" role="status">
+                    {message}
+                </p>
+            )}
+            <small className="head-breaker-accessory-file-help">
+                PNG 32–512 px, maksimal 2 MB.
+            </small>
+        </section>
+    );
+}
+
+function HeadCharacterAvatar({
+    imageUrl,
+    accessories,
+    className,
+    onImageError,
+}: {
+    imageUrl: string | null;
+    accessories: CharacterAccessory[];
+    className: string;
+    onImageError?: () => void;
+}) {
+    return (
+        <span className={`head-breaker-avatar ${className}`}>
+            {imageUrl ? (
+                <img src={imageUrl} alt="" onError={onImageError} />
+            ) : (
+                <span aria-hidden="true">🤣</span>
+            )}
+            {imageUrl &&
+                accessories.map((accessory) => (
+                    <img
+                        key={accessory.type}
+                        className="head-breaker-avatar-accessory"
+                        src={accessorySvgDataUrl(accessory)}
+                        alt=""
+                        style={{
+                            left: `${accessory.x}%`,
+                            top: `${accessory.y}%`,
+                            transform: `translate(-50%, -50%) rotate(${accessory.rotation}deg) scale(${accessory.scale / 100})`,
+                        }}
+                    />
+                ))}
+        </span>
+    );
+}
+
+function CharacterAccessoryEditor({
+    headImageUrl,
+    selectedCharacterId,
+    accessories,
+    customAccessories,
+    saving,
+    message,
+    onChange,
+    onSave,
+}: {
+    headImageUrl: string | null;
+    selectedCharacterId: number | null;
+    accessories: CharacterAccessory[];
+    customAccessories: CustomAccessoryOption[];
+    saving: boolean;
+    message: string;
+    onChange: (accessories: CharacterAccessory[]) => void;
+    onSave: () => void;
+}) {
+    const previewRef = useRef<HTMLDivElement>(null);
+    const draggingAccessory = useRef<AccessoryType | null>(null);
+    const accessoryOptions: AccessoryOption[] = [
+        ...CHARACTER_ACCESSORY_OPTIONS,
+        ...customAccessories.map((option) => ({
+            type: `custom-${option.id}` as const,
+            label: option.name,
+            imageUrl: option.imageUrl,
+            color: '#ffffff',
+            x: 50,
+            y: 50,
+            scale: 100,
+            rotation: 0,
+        })),
+    ];
+    const availableOptions = accessoryOptions.filter(
+        (option) =>
+            !accessories.some((accessory) => accessory.type === option.type),
+    );
+
+    function addAccessory(type: AccessoryType) {
+        const option = accessoryOptions.find(
+            (candidate) => candidate.type === type,
+        );
+        if (!option) return;
+
+        onChange([
+            ...accessories,
+            {
+                type: option.type,
+                label: option.label,
+                imageUrl: option.imageUrl,
+                x: option.x,
+                y: option.y,
+                color: option.color,
+                scale: option.scale,
+                rotation: option.rotation,
+            },
+        ]);
+    }
+
+    function updateAccessory(
+        type: AccessoryType,
+        updates: Partial<CharacterAccessory>,
+    ) {
+        onChange(
+            accessories.map((accessory) =>
+                accessory.type === type
+                    ? { ...accessory, ...updates }
+                    : accessory,
+            ),
+        );
+    }
+
+    function moveAccessory(
+        event: ReactPointerEvent<HTMLButtonElement>,
+        type: AccessoryType,
+    ) {
+        if (draggingAccessory.current !== type) return;
+        const bounds = previewRef.current?.getBoundingClientRect();
+        if (!bounds || bounds.width === 0 || bounds.height === 0) return;
+
+        const x = Math.max(
+            13,
+            Math.min(87, ((event.clientX - bounds.left) / bounds.width) * 100),
+        );
+        const y = Math.max(
+            13,
+            Math.min(87, ((event.clientY - bounds.top) / bounds.height) * 100),
+        );
+        updateAccessory(type, { x: Math.round(x), y: Math.round(y) });
+    }
+
+    return (
+        <div className="head-breaker-accessory-editor">
+            <div className="head-breaker-card-heading">
+                <div>
+                    <span className="head-breaker-overline">GAYA KARAKTER</span>
+                    <h2>Tambah aksesori</h2>
+                </div>
+                <Smile size={19} />
+            </div>
+            {selectedCharacterId === null || !headImageUrl ? (
+                <p className="head-breaker-empty">
+                    Pilih karakter bola dulu untuk mulai menghias.
+                </p>
+            ) : (
+                <>
+                    <p className="head-breaker-accessory-hint">
+                        Seret aksesori pada wajah untuk mengatur posisinya.
+                    </p>
+                    <div
+                        ref={previewRef}
+                        className="head-breaker-accessory-preview"
+                        aria-label="Pratinjau karakter; seret aksesori untuk mengubah posisi"
+                    >
+                        <img
+                            className="head-breaker-accessory-face"
+                            src={headImageUrl}
+                            alt=""
+                        />
+                        {accessories.map((accessory) => {
+                            const option = accessoryOptions.find(
+                                (candidate) =>
+                                    candidate.type === accessory.type,
+                            );
+
+                            return (
+                                <button
+                                    key={accessory.type}
+                                    type="button"
+                                    className="head-breaker-accessory-drag"
+                                    aria-label={`Geser ${option?.label ?? 'aksesori'}`}
+                                    style={{
+                                        left: `${accessory.x}%`,
+                                        top: `${accessory.y}%`,
+                                    }}
+                                    onPointerDown={(event) => {
+                                        event.preventDefault();
+                                        draggingAccessory.current =
+                                            accessory.type;
+                                        event.currentTarget.setPointerCapture(
+                                            event.pointerId,
+                                        );
+                                    }}
+                                    onPointerMove={(event) =>
+                                        moveAccessory(event, accessory.type)
+                                    }
+                                    onPointerUp={() => {
+                                        draggingAccessory.current = null;
+                                    }}
+                                    onPointerCancel={() => {
+                                        draggingAccessory.current = null;
+                                    }}
+                                >
+                                    <img
+                                        src={accessorySvgDataUrl(accessory)}
+                                        alt=""
+                                        draggable={false}
+                                        style={{
+                                            transform: `rotate(${accessory.rotation}deg) scale(${accessory.scale / 100})`,
+                                        }}
+                                    />
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <div className="head-breaker-accessory-add">
+                        {availableOptions.map((option) => (
+                            <button
+                                key={option.type}
+                                type="button"
+                                onClick={() => addAccessory(option.type)}
+                                disabled={
+                                    saving ||
+                                    accessories.length >=
+                                        MAX_CHARACTER_ACCESSORIES
+                                }
+                            >
+                                + {option.label}
+                            </button>
+                        ))}
+                    </div>
+                    {accessories.length >= MAX_CHARACTER_ACCESSORIES && (
+                        <small className="head-breaker-accessory-file-help">
+                            Maksimal {MAX_CHARACTER_ACCESSORIES} aksesori per
+                            karakter.
+                        </small>
+                    )}
+                    {accessories.length > 0 && (
+                        <div className="head-breaker-accessory-controls">
+                            {accessories.map((accessory) => {
+                                const option = accessoryOptions.find(
+                                    (candidate) =>
+                                        candidate.type === accessory.type,
+                                );
+                                if (!option) return null;
+
+                                return (
+                                    <div
+                                        key={accessory.type}
+                                        className="head-breaker-accessory-setting"
+                                    >
+                                        <div className="head-breaker-accessory-control">
+                                            <span>{option.label}</span>
+                                            {option.imageUrl === null && (
+                                                <input
+                                                    type="color"
+                                                    aria-label={`Warna ${option.label}`}
+                                                    value={accessory.color}
+                                                    disabled={saving}
+                                                    onChange={(event) =>
+                                                        updateAccessory(
+                                                            accessory.type,
+                                                            {
+                                                                color: event
+                                                                    .target
+                                                                    .value,
+                                                            },
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                            <button
+                                                type="button"
+                                                aria-label={`Hapus ${option.label}`}
+                                                disabled={saving}
+                                                onClick={() =>
+                                                    onChange(
+                                                        accessories.filter(
+                                                            (item) =>
+                                                                item.type !==
+                                                                accessory.type,
+                                                        ),
+                                                    )
+                                                }
+                                            >
+                                                Hapus
+                                            </button>
+                                        </div>
+                                        <label className="head-breaker-accessory-slider">
+                                            <span>
+                                                Ukuran{' '}
+                                                <strong>
+                                                    {accessory.scale}%
+                                                </strong>
+                                            </span>
+                                            <input
+                                                type="range"
+                                                min={50}
+                                                max={200}
+                                                step={5}
+                                                aria-label={`Ukuran ${option.label}`}
+                                                value={accessory.scale}
+                                                disabled={saving}
+                                                onChange={(event) =>
+                                                    updateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            scale: Number(
+                                                                event.target
+                                                                    .value,
+                                                            ),
+                                                        },
+                                                    )
+                                                }
+                                            />
+                                        </label>
+                                        <label className="head-breaker-accessory-slider">
+                                            <span>
+                                                Rotasi{' '}
+                                                <strong>
+                                                    {accessory.rotation}°
+                                                </strong>
+                                            </span>
+                                            <input
+                                                type="range"
+                                                min={-180}
+                                                max={180}
+                                                step={5}
+                                                aria-label={`Rotasi ${option.label}`}
+                                                value={accessory.rotation}
+                                                disabled={saving}
+                                                onChange={(event) =>
+                                                    updateAccessory(
+                                                        accessory.type,
+                                                        {
+                                                            rotation: Number(
+                                                                event.target
+                                                                    .value,
+                                                            ),
+                                                        },
+                                                    )
+                                                }
+                                            />
+                                        </label>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        className="head-breaker-primary head-breaker-accessory-save"
+                        disabled={saving}
+                        onClick={onSave}
+                    >
+                        {saving ? 'Menyimpan…' : 'Simpan aksesori'}
+                    </button>
+                </>
+            )}
+            {message && (
+                <p className="head-breaker-message" role="status">
+                    {message}
+                </p>
+            )}
+        </div>
+    );
+}
+
 function HeadCharacterSelector({
     characters,
+    headImageUrl,
+    accessories,
+    customAccessories,
+    savingAccessories,
+    accessoryMessage,
     selectedCharacterId,
     selectingCharacterId,
     deletingCharacterId,
@@ -2027,8 +2745,15 @@ function HeadCharacterSelector({
     message,
     onSelect,
     onDelete,
+    onAccessoriesChange,
+    onSaveAccessories,
 }: {
     characters: HeadCharacter[];
+    headImageUrl: string | null;
+    accessories: CharacterAccessory[];
+    customAccessories: CustomAccessoryOption[];
+    savingAccessories: boolean;
+    accessoryMessage: string;
     selectedCharacterId: number | null;
     selectingCharacterId: number | null;
     deletingCharacterId: number | null;
@@ -2036,6 +2761,8 @@ function HeadCharacterSelector({
     message: string;
     onSelect: (characterId: number) => void;
     onDelete: (character: HeadCharacter) => void;
+    onAccessoriesChange: (accessories: CharacterAccessory[]) => void;
+    onSaveAccessories: () => void;
 }) {
     return (
         <section className="head-breaker-card head-breaker-character-selector">
@@ -2071,7 +2798,13 @@ function HeadCharacterSelector({
                                     onClick={() => onSelect(character.id)}
                                 >
                                     <span>
-                                        <img src={character.imageUrl} alt="" />
+                                        <HeadCharacterAvatar
+                                            imageUrl={character.imageUrl}
+                                            accessories={
+                                                isSelected ? accessories : []
+                                            }
+                                            className="head-breaker-character-avatar"
+                                        />
                                     </span>
                                     <strong>{character.name}</strong>
                                     <small>
@@ -2110,11 +2843,27 @@ function HeadCharacterSelector({
                     {message}
                 </p>
             )}
+            <CharacterAccessoryEditor
+                headImageUrl={headImageUrl}
+                selectedCharacterId={selectedCharacterId}
+                accessories={accessories}
+                customAccessories={customAccessories}
+                saving={savingAccessories}
+                message={accessoryMessage}
+                onChange={onAccessoriesChange}
+                onSave={onSaveAccessories}
+            />
         </section>
     );
 }
 
-function LeaderboardHead({ imageUrl }: { imageUrl: string | null }) {
+function LeaderboardHead({
+    imageUrl,
+    accessories,
+}: {
+    imageUrl: string | null;
+    accessories: CharacterAccessory[];
+}) {
     const [imageFailed, setImageFailed] = useState(false);
     useEffect(() => setImageFailed(false), [imageUrl]);
 
@@ -2122,7 +2871,14 @@ function LeaderboardHead({ imageUrl }: { imageUrl: string | null }) {
         return <span aria-hidden="true">🤣</span>;
     }
 
-    return <img src={imageUrl} alt="" onError={() => setImageFailed(true)} />;
+    return (
+        <HeadCharacterAvatar
+            imageUrl={imageUrl}
+            accessories={accessories}
+            className="head-breaker-player-avatar"
+            onImageError={() => setImageFailed(true)}
+        />
+    );
 }
 
 function LeaderboardCard({
@@ -2157,10 +2913,19 @@ function LeaderboardCard({
                             <span className="head-breaker-player-head">
                                 <LeaderboardHead
                                     imageUrl={entry.headImageUrl}
+                                    accessories={entry.accessories}
                                 />
                             </span>
-                            <span className="head-breaker-player-name">
-                                {entry.name}
+                            <span className="head-breaker-player-details">
+                                <span className="head-breaker-player-name">
+                                    {entry.name}
+                                </span>
+                                <span className="head-breaker-player-badge">
+                                    <span aria-hidden="true">
+                                        {'★'.repeat(entry.badgeStars)}
+                                    </span>
+                                    <span>{entry.badgeName}</span>
+                                </span>
                             </span>
                             <strong>{entry.score}</strong>
                         </li>
@@ -2556,6 +3321,8 @@ export default function HeadBreaker({
     canManageCharacter,
     characters: initialCharacters,
     headImageUrl,
+    accessories: initialAccessories,
+    customAccessories: initialCustomAccessories,
     leaderboard,
     selectedCharacterId: initialSelectedCharacterId,
     rewardOptions,
@@ -2616,6 +3383,7 @@ export default function HeadBreaker({
     const rescueScoreRef = useRef(0);
     const rescueChancesUsedRef = useRef(0);
     const level3AttemptsUsedRef = useRef(0);
+    const levelThreeTrackingRef = useRef(false);
     const resumeGameRef = useRef<((score: number) => void) | null>(null);
     const rescueExpiredRef = useRef(false);
     const [pendingHead, setPendingHead] = useState<File | null>(null);
@@ -2624,8 +3392,16 @@ export default function HeadBreaker({
     const [uploadingPhoto, setUploadingPhoto] = useState(false);
     const [photoMessage, setPhotoMessage] = useState('');
     const [leaderboardError, setLeaderboardError] = useState('');
+    const [levelThreeTrackingError, setLevelThreeTrackingError] = useState('');
     const [characterImageUrl, setCharacterImageUrl] = useState(headImageUrl);
+    const [characterAccessories, setCharacterAccessories] =
+        useState(initialAccessories);
+    const [savingAccessories, setSavingAccessories] = useState(false);
+    const [accessoryMessage, setAccessoryMessage] = useState('');
     const [characters, setCharacters] = useState(initialCharacters);
+    const [customAccessories, setCustomAccessories] = useState(
+        initialCustomAccessories,
+    );
     const [selectedCharacterId, setSelectedCharacterId] = useState(
         initialSelectedCharacterId,
     );
@@ -2654,7 +3430,15 @@ export default function HeadBreaker({
     }, [gamePaused, playing]);
 
     useEffect(() => setCharacterImageUrl(headImageUrl), [headImageUrl]);
+    useEffect(
+        () => setCharacterAccessories(initialAccessories),
+        [initialAccessories],
+    );
     useEffect(() => setCharacters(initialCharacters), [initialCharacters]);
+    useEffect(
+        () => setCustomAccessories(initialCustomAccessories),
+        [initialCustomAccessories],
+    );
     useEffect(
         () => setSelectedCharacterId(initialSelectedCharacterId),
         [initialSelectedCharacterId],
@@ -2769,6 +3553,39 @@ export default function HeadBreaker({
         if (soundEnabledRef.current && audio) playBallBounce(audio);
     }
 
+    async function recordLevelThreeReached() {
+        if (levelThreeTrackingRef.current) return;
+
+        levelThreeTrackingRef.current = true;
+        try {
+            const csrfToken = document.querySelector<HTMLMetaElement>(
+                'meta[name="csrf-token"]',
+            )?.content;
+            if (!csrfToken) {
+                throw new Error('Token keamanan tidak ditemukan.');
+            }
+
+            const response = await fetch('/head-breaker/level-3/dicapai', {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+            });
+            if (!response.ok) {
+                throw new Error(`Permintaan gagal (${response.status}).`);
+            }
+
+            setLevelThreeTrackingError('');
+        } catch (error) {
+            console.error('Gagal menyimpan riwayat level 3:', error);
+            levelThreeTrackingRef.current = false;
+            setLevelThreeTrackingError(
+                'Riwayat pencapaian level 3 belum tersimpan. Coba lagi saat bermain.',
+            );
+        }
+    }
+
     function handleLevelChange(nextLevel: number) {
         setLevel(nextLevel);
         if (nextLevel === 1) {
@@ -2777,6 +3594,7 @@ export default function HeadBreaker({
             setLevelTime(null);
         } else if (nextLevel === 3) {
             setLevelTime(LEVEL_3_DURATION_SECONDS);
+            void recordLevelThreeReached();
         }
     }
 
@@ -3109,7 +3927,6 @@ export default function HeadBreaker({
         ) {
             return;
         }
-
         setSelectingCharacterId(characterId);
         setCharacterSelectionMessage('');
         router.post(
@@ -3145,6 +3962,40 @@ export default function HeadBreaker({
                     return false;
                 },
                 onFinish: () => setSelectingCharacterId(null),
+            },
+        );
+    }
+
+    function saveCharacterAccessories() {
+        if (savingAccessories || selectedCharacterId === null) return;
+
+        setSavingAccessories(true);
+        setAccessoryMessage('');
+        router.post(
+            '/head-breaker/karakter/aksesori',
+            { accessories: characterAccessories },
+            {
+                preserveScroll: true,
+                onSuccess: () =>
+                    setAccessoryMessage('Aksesori karakter berhasil disimpan.'),
+                onError: (errors) =>
+                    setAccessoryMessage(
+                        Object.values(errors)[0] ??
+                            'Aksesori gagal disimpan. Periksa kembali pilihanmu.',
+                    ),
+                onNetworkError: () => {
+                    setAccessoryMessage(
+                        'Koneksi terputus. Aksesori belum tersimpan.',
+                    );
+                    return false;
+                },
+                onHttpException: () => {
+                    setAccessoryMessage(
+                        'Server belum merespons. Aksesori belum tersimpan.',
+                    );
+                    return false;
+                },
+                onFinish: () => setSavingAccessories(false),
             },
         );
     }
@@ -3477,6 +4328,7 @@ export default function HeadBreaker({
                 if (!request.signal.aborted) {
                     setLeaderboardState(data.leaderboard);
                     setCharacters(data.characters);
+                    setCustomAccessories(data.customAccessories);
                     setCharacterImageUrl(data.headImageUrl);
                     setSelectedCharacterId(data.selectedCharacterId);
                     setLeaderboardError('');
@@ -3749,6 +4601,7 @@ export default function HeadBreaker({
                                     initialScore={score}
                                     supportCharacterIds={supportCharacterIds}
                                     headImageUrl={characterImageUrl}
+                                    accessories={characterAccessories}
                                     characters={characters}
                                     selectedCharacterId={selectedCharacterId}
                                     onGameOver={gameOver}
@@ -4103,6 +4956,14 @@ export default function HeadBreaker({
                                     {scoreMessage}
                                 </p>
                             )}
+                            {levelThreeTrackingError && (
+                                <p
+                                    className="head-breaker-message"
+                                    role="alert"
+                                >
+                                    {levelThreeTrackingError}
+                                </p>
+                            )}
                             {finished &&
                                 scoreMessage &&
                                 !scoreSaved &&
@@ -4120,6 +4981,11 @@ export default function HeadBreaker({
                         <aside className="head-breaker-side">
                             <HeadCharacterSelector
                                 characters={characters}
+                                headImageUrl={characterImageUrl}
+                                accessories={characterAccessories}
+                                customAccessories={customAccessories}
+                                savingAccessories={savingAccessories}
+                                accessoryMessage={accessoryMessage}
                                 selectedCharacterId={selectedCharacterId}
                                 selectingCharacterId={selectingCharacterId}
                                 deletingCharacterId={deletingCharacterId}
@@ -4127,6 +4993,8 @@ export default function HeadBreaker({
                                 message={characterSelectionMessage}
                                 onSelect={selectCharacter}
                                 onDelete={deleteCharacter}
+                                onAccessoriesChange={setCharacterAccessories}
+                                onSaveAccessories={saveCharacterAccessories}
                             />
                             {canManageCharacter && (
                                 <HeadCharacterCard
@@ -4142,6 +5010,9 @@ export default function HeadBreaker({
                                     }
                                     onUpload={uploadHead}
                                 />
+                            )}
+                            {canManageCharacter && (
+                                <HeadBreakerAccessoryAdminCard />
                             )}
                             {canManageCharacter && (
                                 <RewardClaimsCard
@@ -4405,6 +5276,11 @@ export default function HeadBreaker({
                     </DialogDescription>
                     <HeadCharacterSelector
                         characters={characters}
+                        headImageUrl={characterImageUrl}
+                        accessories={characterAccessories}
+                        customAccessories={customAccessories}
+                        savingAccessories={savingAccessories}
+                        accessoryMessage={accessoryMessage}
                         selectedCharacterId={selectedCharacterId}
                         selectingCharacterId={selectingCharacterId}
                         deletingCharacterId={deletingCharacterId}
@@ -4412,6 +5288,8 @@ export default function HeadBreaker({
                         message={characterSelectionMessage}
                         onSelect={selectCharacter}
                         onDelete={deleteCharacter}
+                        onAccessoriesChange={setCharacterAccessories}
+                        onSaveAccessories={saveCharacterAccessories}
                     />
                     {canManageCharacter && (
                         <HeadCharacterCard
@@ -4426,6 +5304,7 @@ export default function HeadBreaker({
                             onUpload={uploadHead}
                         />
                     )}
+                    {canManageCharacter && <HeadBreakerAccessoryAdminCard />}
                     {canManageCharacter && (
                         <RewardClaimsCard
                             claims={rewardClaims}

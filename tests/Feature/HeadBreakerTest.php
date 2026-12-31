@@ -263,6 +263,101 @@ class HeadBreakerTest extends TestCase
             ->assertJsonCount(2, 'leaderboard')
             ->assertJsonMissing(['name' => $admin->name])
             ->assertJsonPath('headImageUrl', null);
+        $this->assertNotNull(DB::table('head_breaker_players')
+            ->where('user_id', $player->id)
+            ->value('ranked_first_at'));
+
+        $this->actingAs($otherPlayer)->post(route('head-breaker.score'), ['score' => 300])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->getJson(route('head-breaker.leaderboard'))
+            ->assertJsonPath('leaderboard.0.name', $otherPlayer->name);
+        $this->assertNotNull(DB::table('head_breaker_players')
+            ->where('user_id', $player->id)
+            ->value('ranked_first_at'));
+    }
+
+    public function test_participants_can_record_reaching_level_three_once(): void
+    {
+        $participant = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($participant)
+            ->postJson(route('head-breaker.level-three.reached'))
+            ->assertOk()
+            ->assertJsonPath('recorded', true);
+        $firstReachedAt = DB::table('head_breaker_players')
+            ->where('user_id', $participant->id)
+            ->value('reached_level_three_at');
+
+        $this->travel(1)->seconds();
+        $this->postJson(route('head-breaker.level-three.reached'))->assertOk();
+
+        $this->assertSame(
+            $firstReachedAt,
+            DB::table('head_breaker_players')
+                ->where('user_id', $participant->id)
+                ->value('reached_level_three_at'),
+        );
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $this->actingAs($admin)
+            ->postJson(route('head-breaker.level-three.reached'))
+            ->assertForbidden();
+    }
+
+    public function test_leaderboard_badges_follow_score_and_game_milestone_priorities(): void
+    {
+        $now = now();
+        $players = [
+            ['name' => 'Immortal', 'score' => 1600, 'reached' => null, 'ranked' => null, 'completed' => true],
+            ['name' => 'Legend', 'score' => 1500, 'reached' => null, 'ranked' => $now, 'completed' => false],
+            ['name' => 'Pro', 'score' => 1400, 'reached' => $now, 'ranked' => null, 'completed' => false],
+            ['name' => 'CupuHigh', 'score' => 1399, 'reached' => $now, 'ranked' => $now, 'completed' => false],
+            ['name' => 'CupuLow', 'score' => 500, 'reached' => null, 'ranked' => null, 'completed' => false],
+            ['name' => 'Nubie', 'score' => 499, 'reached' => null, 'ranked' => null, 'completed' => false],
+        ];
+
+        foreach ($players as $playerData) {
+            $player = User::factory()->create([
+                'name' => $playerData['name'],
+                'role' => 'peserta',
+                'is_approved' => true,
+            ]);
+            DB::table('head_breaker_players')->insert([
+                'user_id' => $player->id,
+                'best_score' => $playerData['score'],
+                'reached_level_three_at' => $playerData['reached'],
+                'ranked_first_at' => $playerData['ranked'],
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            if ($playerData['completed']) {
+                DB::table('head_breaker_game_completions')->insert([
+                    'user_id' => $player->id,
+                    'completed_at' => $now,
+                ]);
+            }
+        }
+
+        $this->actingAs($player)
+            ->getJson(route('head-breaker.leaderboard'))
+            ->assertOk()
+            ->assertJsonPath('leaderboard.0.badgeStars', 5)
+            ->assertJsonPath('leaderboard.0.badgeName', 'IMMORTAL PLAYER')
+            ->assertJsonPath('leaderboard.1.badgeStars', 4)
+            ->assertJsonPath('leaderboard.1.badgeName', 'LEGEND')
+            ->assertJsonPath('leaderboard.2.badgeStars', 3)
+            ->assertJsonPath('leaderboard.2.badgeName', 'PRO PLAYER')
+            ->assertJsonPath('leaderboard.3.badgeStars', 2)
+            ->assertJsonPath('leaderboard.4.badgeStars', 2)
+            ->assertJsonPath('leaderboard.5.badgeStars', 1)
+            ->assertJsonPath('leaderboard.5.badgeName', 'NUBIEEE');
     }
 
     public function test_players_can_claim_only_one_head_breaker_reward(): void
@@ -574,6 +669,181 @@ class HeadBreakerTest extends TestCase
                     'v' => strtotime(DB::table('head_breaker_characters')->where('id', 2)->value('updated_at')),
                 ]))
                 ->etc());
+    }
+
+    public function test_players_can_save_colored_positioned_accessories_for_their_character(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+        $accessories = [
+            ['type' => 'flower', 'x' => 76, 'y' => 28, 'color' => '#ef476f', 'scale' => 150, 'rotation' => 45],
+            ['type' => 'glasses', 'x' => 50, 'y' => 48, 'color' => '#293241', 'scale' => 100, 'rotation' => 0],
+            ['type' => 'mustache', 'x' => 50, 'y' => 68, 'color' => '#5b3928', 'scale' => 100, 'rotation' => 0],
+            ['type' => 'crown', 'x' => 50, 'y' => 20, 'color' => '#f4b942', 'scale' => 100, 'rotation' => 0],
+        ];
+
+        $this->actingAs($player)
+            ->post(route('head-breaker.character.accessories'), [
+                'accessories' => $accessories,
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $storedAccessories = json_decode(
+            DB::table('head_breaker_players')
+                ->where('user_id', $player->id)
+                ->value('accessories'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+        $this->assertSame($accessories, $storedAccessories);
+
+        $this->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('accessories', 4)
+                ->where('accessories.0.type', 'flower')
+                ->where('accessories.0.color', '#ef476f'));
+
+        $this->post(route('head-breaker.score'), ['score' => 100])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->getJson(route('head-breaker.leaderboard'))
+            ->assertOk()
+            ->assertJsonPath('leaderboard.0.accessories.0.type', 'flower')
+            ->assertJsonPath('leaderboard.0.accessories.0.color', '#ef476f')
+            ->assertJsonPath('leaderboard.0.accessories.0.scale', 150)
+            ->assertJsonPath('leaderboard.0.accessories.0.rotation', 45);
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [
+                ['type' => 'flower', 'x' => 99, 'y' => 28, 'color' => '#ef476f', 'scale' => 100, 'rotation' => 0],
+            ],
+        ])->assertSessionHasErrors('accessories.0.x');
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [
+                ['type' => 'flower', 'x' => 76, 'y' => 28, 'color' => 'red', 'scale' => 100, 'rotation' => 0],
+            ],
+        ])->assertSessionHasErrors('accessories.0.color');
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [
+                ['type' => 'flower', 'x' => 76, 'y' => 28, 'color' => '#ef476f', 'scale' => 201, 'rotation' => 0],
+            ],
+        ])->assertSessionHasErrors('accessories.0.scale');
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [
+                ['type' => 'flower', 'x' => 76, 'y' => 28, 'color' => '#ef476f', 'scale' => 100, 'rotation' => 181],
+            ],
+        ])->assertSessionHasErrors('accessories.0.rotation');
+    }
+
+    public function test_existing_accessories_default_to_normal_size_and_rotation(): void
+    {
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+        DB::table('head_breaker_players')->insert([
+            'user_id' => $player->id,
+            'best_score' => 0,
+            'accessories' => json_encode([
+                ['type' => 'flower', 'x' => 76, 'y' => 28, 'color' => '#ef476f'],
+            ], JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($player)
+            ->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('accessories.0.scale', 100)
+                ->where('accessories.0.rotation', 0));
+    }
+
+    public function test_admin_can_add_custom_accessories_for_participants_to_use(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_approved' => true,
+        ]);
+        $player = User::factory()->create([
+            'role' => 'peserta',
+            'is_approved' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.head-breaker.accessories.store'), [
+                'name' => 'Kupu-kupu',
+                'image' => UploadedFile::fake()->image('butterfly.png', 128, 128, 'png'),
+            ])
+            ->assertRedirect(route('head-breaker.index'));
+
+        $accessory = DB::table('head_breaker_accessory_options')->firstOrFail();
+        $this->assertSame('Kupu-kupu', $accessory->name);
+        Storage::disk('local')->assertExists($accessory->image_path);
+
+        $this->actingAs($player)
+            ->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('customAccessories.0.name', 'Kupu-kupu')
+                ->where('customAccessories.0.imageUrl', route('head-breaker.accessory-image', [
+                    'accessory' => $accessory->id,
+                    'v' => strtotime($accessory->updated_at),
+                ])));
+
+        $this->get(route('head-breaker.accessory-image', [
+            'accessory' => $accessory->id,
+        ]))
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [[
+                'type' => 'custom-'.$accessory->id,
+                'x' => 50,
+                'y' => 50,
+                'color' => '#ffffff',
+                'scale' => 125,
+                'rotation' => -30,
+            ]],
+        ])->assertRedirect(route('head-breaker.index'));
+
+        $this->get(route('head-breaker.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('accessories.0.label', 'Kupu-kupu')
+                ->where('accessories.0.imageUrl', route('head-breaker.accessory-image', [
+                    'accessory' => $accessory->id,
+                    'v' => strtotime($accessory->updated_at),
+                ]))
+                ->where('accessories.0.scale', 125)
+                ->where('accessories.0.rotation', -30));
+
+        $this->post(route('head-breaker.score'), ['score' => 100])
+            ->assertRedirect(route('head-breaker.index'));
+        $this->getJson(route('head-breaker.leaderboard'))
+            ->assertOk()
+            ->assertJsonPath('leaderboard.0.accessories.0.label', 'Kupu-kupu')
+            ->assertJsonPath('leaderboard.0.accessories.0.rotation', -30);
+
+        $this->post(route('head-breaker.character.accessories'), [
+            'accessories' => [[
+                'type' => 'custom-999',
+                'x' => 50,
+                'y' => 50,
+                'color' => '#ffffff',
+                'scale' => 100,
+                'rotation' => 0,
+            ]],
+        ])->assertSessionHasErrors('accessories.0.type');
+
+        $this->post(route('admin.head-breaker.accessories.store'), [
+            'name' => 'Tidak boleh',
+            'image' => UploadedFile::fake()->image('forbidden.png', 128, 128, 'png'),
+        ])->assertForbidden();
+        $this->assertDatabaseCount('head_breaker_accessory_options', 1);
     }
 
     public function test_only_admin_can_delete_named_characters_and_deletion_clears_player_choices(): void

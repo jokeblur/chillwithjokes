@@ -80,6 +80,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
     Route::get('head-breaker', [HeadBreakerController::class, 'index'])->name('head-breaker.index');
     Route::post('head-breaker/selesai', [HeadBreakerController::class, 'completeGame'])
         ->middleware('throttle:5,1')->name('head-breaker.complete');
+    Route::post('head-breaker/level-3/dicapai', [HeadBreakerController::class, 'recordLevelThreeReached'])
+        ->middleware(['role:peserta', 'throttle:10,1'])->name('head-breaker.level-three.reached');
     Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'rescueQuestion'])
         ->middleware('throttle:10,1')->name('head-breaker.rescue-question');
     Route::post('head-breaker/pertanyaan-penyelamat/jawab', [HeadBreakerController::class, 'answerRescueQuestion'])
@@ -92,12 +94,16 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         ->whereNumber('slot')->name('head-breaker.reward.image');
     Route::get('head-breaker/leaderboard', [HeadBreakerController::class, 'leaderboardData'])
         ->name('head-breaker.leaderboard');
+    Route::get('head-breaker/aksesori/{accessory}', [HeadBreakerController::class, 'accessoryImage'])
+        ->whereNumber('accessory')->name('head-breaker.accessory-image');
     Route::post('head-breaker/foto', [HeadBreakerController::class, 'saveHead'])
         ->middleware('throttle:5,1')->name('head-breaker.head');
     Route::delete('head-breaker/karakter/{character}', [HeadBreakerController::class, 'destroyCharacter'])
         ->whereNumber('character')->name('head-breaker.character.destroy');
     Route::post('head-breaker/karakter/pilih', [HeadBreakerController::class, 'selectCharacter'])
         ->middleware('throttle:20,1')->name('head-breaker.character.select');
+    Route::post('head-breaker/karakter/aksesori', [HeadBreakerController::class, 'saveAccessories'])
+        ->middleware('throttle:10,1')->name('head-breaker.character.accessories');
     Route::get('head-breaker/karakter/{character}', [HeadBreakerController::class, 'image'])
         ->name('head-breaker.character-image');
     Route::get('kegiatan-saat-ini', [DashboardController::class, 'currentActivities'])
@@ -121,6 +127,8 @@ Route::middleware(['auth', 'trip.approved'])->group(function () {
         Route::delete('peserta/{user}', [ParticipantManagementController::class, 'destroy'])->name('participants.destroy');
         Route::post('head-breaker/hadiah/{slot}', [HeadBreakerController::class, 'updateRewardOption'])
             ->whereNumber('slot')->name('head-breaker.reward-options.update');
+        Route::post('head-breaker/aksesori', [HeadBreakerController::class, 'storeAccessory'])
+            ->middleware('throttle:10,1')->name('head-breaker.accessories.store');
         Route::post('head-breaker/pertanyaan-penyelamat', [HeadBreakerController::class, 'storeRescueQuestion'])
             ->name('head-breaker.rescue-questions.store');
         Route::patch('head-breaker/pertanyaan-penyelamat/{question}', [HeadBreakerController::class, 'updateRescueQuestion'])
