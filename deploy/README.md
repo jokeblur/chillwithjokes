@@ -1,4 +1,4 @@
-use-trip-live-CY3G9ALt.js:2 WebSocket connection to 'wss://chillwithjokes.my.id/app/3e33f28e0cb3400bc3163147f36f7090205af1a83765868107e7556cecf0325c?protocol=7&client=js&version=8.6.0&flash=false' failed: Error during WebSocket handshake: Unexpected response code: 404# Panduan VPS Nginx
+# Panduan VPS Nginx
 
 Contoh ini untuk Ubuntu/Debian, satu VPS dengan Nginx dan PHP-FPM langsung
 melayani HTTPS, MySQL/MariaDB di server yang sama, serta aplikasi

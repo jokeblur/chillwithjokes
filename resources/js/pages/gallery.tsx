@@ -28,6 +28,11 @@ import {
     tripBrand,
 } from '@/components/trip-navigation';
 import { UserRankBadge } from '@/components/user-rank-badge';
+import {
+    MAX_GALLERY_PHOTO_BYTES,
+    needsGalleryPhotoProcessing,
+    prepareGalleryPhoto,
+} from '@/lib/gallery-image';
 import { login, logout } from '@/routes';
 import { edit as profile } from '@/routes/profile';
 import type { UserRank } from '@/types';
@@ -75,88 +80,6 @@ type CommentsPage = {
     last_page: number;
 };
 
-const maxPhotoBytes = 5 * 1024 * 1024;
-const webpQualities = [0.92, 0.88, 0.84, 0.8];
-
-function loadImage(file: File): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
-        const image = new Image();
-        image.onload = () => {
-            URL.revokeObjectURL(url);
-            resolve(image);
-        };
-        image.onerror = () => {
-            URL.revokeObjectURL(url);
-            reject(new Error(`Foto "${file.name}" tidak bisa dibaca browser.`));
-        };
-        image.src = url;
-    });
-}
-
-function encodeWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-    return new Promise((resolve, reject) => {
-        canvas.toBlob(
-            (blob) => {
-                if (!blob || blob.type !== 'image/webp') {
-                    reject(new Error('Browser tidak mendukung kompresi WebP.'));
-                    return;
-                }
-
-                resolve(blob);
-            },
-            'image/webp',
-            quality,
-        );
-    });
-}
-
-async function compressPhoto(file: File): Promise<File> {
-    if (file.size <= maxPhotoBytes) return file;
-
-    const image = await loadImage(file);
-    const width = image.naturalWidth;
-    const height = image.naturalHeight;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
-
-    if (!context) {
-        throw new Error(`Foto "${file.name}" tidak bisa diproses browser.`);
-    }
-
-    context.drawImage(image, 0, 0, width, height);
-
-    let compressed: Blob | null = null;
-    try {
-        for (const quality of webpQualities) {
-            const result = await encodeWebp(canvas, quality);
-            if (result.size <= maxPhotoBytes) {
-                compressed = result;
-                break;
-            }
-        }
-    } finally {
-        canvas.width = 0;
-        canvas.height = 0;
-    }
-
-    if (!compressed) {
-        throw new Error(
-            `Foto "${file.name}" masih lebih dari 5 MB setelah dikompres. Resolusi tidak diubah; pilih foto lain atau kompres manual.`,
-        );
-    }
-
-    const extension = file.name.lastIndexOf('.');
-    const baseName = extension > 0 ? file.name.slice(0, extension) : file.name;
-
-    return new File([compressed], `${baseName}.webp`, {
-        type: 'image/webp',
-        lastModified: file.lastModified,
-    });
-}
-
 function dateLabel(date: string | null): string {
     return date
         ? new Intl.DateTimeFormat('id-ID', {
@@ -201,13 +124,13 @@ async function requestJson<T>(
 function UploadForm({
     days,
     initialPhotos,
-    onChoosePhotos,
+    onSelectPhotos,
     close,
     onSaved,
 }: {
     days: Day[];
     initialPhotos: File[];
-    onChoosePhotos: () => void;
+    onSelectPhotos: (files: File[]) => void;
     close: () => void;
     onSaved: () => void;
 }) {
@@ -215,12 +138,13 @@ function UploadForm({
         photos: File[];
         trip_day_id: string;
         caption: string;
-    }>({ photos: initialPhotos, trip_day_id: '', caption: '' });
+    }>({ photos: [], trip_day_id: '', caption: '' });
     const [message, setMessage] = useState('');
     const [compressionStatus, setCompressionStatus] = useState('');
     const [compressing, setCompressing] = useState(false);
     const [photosReady, setPhotosReady] = useState(false);
     const [previews, setPreviews] = useState<string[]>([]);
+    const prepareRunRef = useRef(0);
     useEffect(() => {
         const urls = form.data.photos.map((file) => URL.createObjectURL(file));
         setPreviews(urls);
@@ -228,6 +152,9 @@ function UploadForm({
     }, [form.data.photos]);
     useEffect(() => {
         void preparePhotos(initialPhotos);
+        return () => {
+            prepareRunRef.current += 1;
+        };
     }, [initialPhotos]);
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -236,7 +163,11 @@ function UploadForm({
             setMessage('Pilih 1 sampai 10 foto.');
             return;
         }
-        if (form.data.photos.some((photo) => photo.size > maxPhotoBytes)) {
+        if (
+            form.data.photos.some(
+                (photo) => photo.size > MAX_GALLERY_PHOTO_BYTES,
+            )
+        ) {
             setMessage('Ukuran setiap foto maksimal 5 MB.');
             return;
         }
@@ -253,14 +184,22 @@ function UploadForm({
                     setMessage('Total unggahan terlalu besar untuk server.');
                     return false;
                 }
+                if (response.status === 419) {
+                    setMessage(
+                        'Sesi berakhir. Muat ulang halaman lalu coba unggah kembali.',
+                    );
+                    return false;
+                }
             },
         });
     }
 
     async function preparePhotos(selected: File[]) {
+        const runId = ++prepareRunRef.current;
         setMessage('');
         setCompressionStatus('');
         setPhotosReady(false);
+        form.clearErrors();
         form.setData('photos', []);
 
         if (selected.length > 10) {
@@ -272,36 +211,46 @@ function UploadForm({
 
         setCompressing(true);
         const prepared: File[] = [];
-        let compressedCount = 0;
+        let processedCount = 0;
+        let lastFormatLabel: 'WebP' | 'JPEG' | null = null;
 
         try {
             for (const [index, photo] of selected.entries()) {
+                if (prepareRunRef.current !== runId) return;
                 setCompressionStatus(
-                    photo.size > maxPhotoBytes
-                        ? `Mengompres foto ${index + 1} dari ${selected.length} tanpa mengubah resolusi…`
+                    needsGalleryPhotoProcessing(photo)
+                        ? `Menyiapkan & mengompres foto ${index + 1} dari ${selected.length}…`
                         : `Menyiapkan foto ${index + 1} dari ${selected.length}…`,
                 );
-                const result = await compressPhoto(photo);
-                if (result !== photo) compressedCount++;
-                prepared.push(result);
+                const result = await prepareGalleryPhoto(photo);
+                if (prepareRunRef.current !== runId) return;
+                if (result.processed) {
+                    processedCount++;
+                    lastFormatLabel = result.formatLabel;
+                }
+                prepared.push(result.file);
             }
 
+            if (prepareRunRef.current !== runId) return;
             form.setData('photos', prepared);
-            setPhotosReady(true);
+            setPhotosReady(prepared.length > 0);
             setCompressionStatus(
-                compressedCount > 0
-                    ? `${compressedCount} foto dikompres ke WebP kualitas tinggi; resolusi tetap.`
+                processedCount > 0
+                    ? `${processedCount} foto dioptimalkan ke ${lastFormatLabel ?? 'JPEG'} agar siap diunggah.`
                     : '',
             );
         } catch (reason) {
+            if (prepareRunRef.current !== runId) return;
             setCompressionStatus('');
             setMessage(
                 reason instanceof Error
                     ? reason.message
-                    : 'Foto gagal dikompres. Coba pilih foto lain.',
+                    : 'Foto gagal diproses. Coba pilih foto lain.',
             );
         } finally {
-            setCompressing(false);
+            if (prepareRunRef.current === runId) {
+                setCompressing(false);
+            }
         }
     }
 
@@ -329,15 +278,15 @@ function UploadForm({
                                 <button
                                     type="button"
                                     aria-label={`Hapus foto ${index + 1} dari pilihan`}
-                                    onClick={() =>
-                                        form.setData(
-                                            'photos',
+                                    onClick={() => {
+                                        const remaining =
                                             form.data.photos.filter(
                                                 (_, position) =>
                                                     position !== index,
-                                            ),
-                                        )
-                                    }
+                                            );
+                                        form.setData('photos', remaining);
+                                        setPhotosReady(remaining.length > 0);
+                                    }}
                                 >
                                     <X size={15} />
                                 </button>
@@ -345,14 +294,29 @@ function UploadForm({
                         ))}
                     </div>
                 )}
-                <button
-                    type="button"
-                    className="rundown-secondary"
-                    onClick={onChoosePhotos}
-                    disabled={compressing || form.processing}
+                <label
+                    className={`rundown-secondary gallery-reselect-label${compressing || form.processing ? ' is-disabled' : ''}`}
                 >
+                    <input
+                        className="gallery-photo-picker"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={compressing || form.processing}
+                        aria-label="Pilih ulang foto"
+                        onClick={(event) => {
+                            event.currentTarget.value = '';
+                        }}
+                        onChange={(event) => {
+                            const files = Array.from(
+                                event.currentTarget.files ?? [],
+                            );
+                            if (files.length === 0) return;
+                            onSelectPhotos(files);
+                        }}
+                    />
                     Pilih ulang foto
-                </button>
+                </label>
                 {compressionStatus && (
                     <p className="gallery-compression-status" role="status">
                         {compressionStatus}
@@ -766,7 +730,6 @@ export default function Gallery({
     const [message, setMessage] = useState('');
     const [showForm, setShowForm] = useState(false);
     const [initialPhotos, setInitialPhotos] = useState<File[]>([]);
-    const photoPicker = useRef<HTMLInputElement>(null);
     const uploadDialog = useRef<HTMLDialogElement>(null);
     const [selectedPost, setSelectedPost] = useState<Post | null>(null);
     const [detailOpen, setDetailOpen] = useState(false);
@@ -934,35 +897,31 @@ export default function Gallery({
                             </div>
                         </div>
                     </section>
-                    {canUpload && (
-                        <input
-                            ref={photoPicker}
-                            className="gallery-photo-picker"
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            multiple
-                            aria-label="Pilih foto untuk postingan galeri"
-                            onChange={(event) => {
-                                const files = Array.from(
-                                    event.currentTarget.files ?? [],
-                                );
-                                event.currentTarget.value = '';
-                                if (files.length === 0) return;
-                                setInitialPhotos(files);
-                                setShowForm(true);
-                            }}
-                        />
-                    )}
                     {canUpload && !showForm && (
-                        <button
-                            type="button"
+                        <label
                             className="gallery-post-fab"
-                            aria-label="Posting foto"
                             title="Posting foto"
-                            onClick={() => photoPicker.current?.click()}
                         >
+                            <input
+                                className="gallery-photo-picker"
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                aria-label="Posting foto"
+                                onClick={(event) => {
+                                    event.currentTarget.value = '';
+                                }}
+                                onChange={(event) => {
+                                    const files = Array.from(
+                                        event.currentTarget.files ?? [],
+                                    );
+                                    if (files.length === 0) return;
+                                    setInitialPhotos(files);
+                                    setShowForm(true);
+                                }}
+                            />
                             <Plus size={26} aria-hidden="true" />
-                        </button>
+                        </label>
                     )}
                     {!canUpload && (
                         <p className="rundown-readonly">
@@ -1001,8 +960,8 @@ export default function Gallery({
                                 <UploadForm
                                     days={days}
                                     initialPhotos={initialPhotos}
-                                    onChoosePhotos={() =>
-                                        photoPicker.current?.click()
+                                    onSelectPhotos={(files) =>
+                                        setInitialPhotos(files)
                                     }
                                     close={() => uploadDialog.current?.close()}
                                     onSaved={() => {
