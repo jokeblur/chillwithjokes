@@ -1,10 +1,14 @@
 export const MAX_GALLERY_PHOTO_BYTES = 5 * 1024 * 1024;
 
-const TARGET_COMPRESSED_BYTES = 4_800_000;
-const MAX_CANVAS_PIXELS = 16_000_000;
-const MAX_CANVAS_EDGE = 4096;
-const COMPRESSION_QUALITIES = [0.92, 0.86, 0.8, 0.72, 0.64, 0.56];
-const FALLBACK_MAX_EDGES = [3600, 2880, 2160, 1600, 1280];
+// Normalize camera photos above 1 MB into a crisp <= 2048px, <= 1.6 MB file.
+// Keeps iOS Safari canvas RAM low, strips Apple MPO/HDR containers, speeds up
+// mobile uploads, and stays below even default 2M PHP upload limits.
+const AUTO_OPTIMIZE_THRESHOLD_BYTES = 1_000_000;
+const TARGET_COMPRESSED_BYTES = 1_600_000;
+const MAX_CANVAS_EDGE = 2048;
+const MAX_CANVAS_PIXELS = 4_200_000;
+const COMPRESSION_QUALITIES = [0.9, 0.84, 0.78, 0.7, 0.62, 0.54];
+const FALLBACK_MAX_EDGES = [1600, 1280, 1024];
 
 const ACCEPTED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const HEIC_MIME_TYPES = new Set([
@@ -14,6 +18,20 @@ const HEIC_MIME_TYPES = new Set([
     'image/heif-sequence',
 ]);
 const HEIC_EXTENSIONS = new Set(['heic', 'heif']);
+const HEIC_FTYP_BRANDS = new Set([
+    'heic',
+    'heix',
+    'hevc',
+    'hevx',
+    'heim',
+    'heis',
+    'hevm',
+    'hevs',
+    'mif1',
+    'msf1',
+]);
+
+type HeaderFormat = 'jpeg' | 'png' | 'webp' | 'heic' | 'other';
 
 type OutputFormat = {
     mimeType: 'image/webp' | 'image/jpeg';
@@ -65,7 +83,8 @@ function replaceFileExtension(name: string, extension: string): string {
     if (!trimmed) return `foto.${extension}`;
     const dot = trimmed.lastIndexOf('.');
     const baseName = dot > 0 ? trimmed.slice(0, dot) : trimmed;
-    return `${baseName}.${extension}`;
+    const safeBase = baseName.replace(/[^\w.-]+/g, '_') || 'foto';
+    return `${safeBase}.${extension}`;
 }
 
 export function isHeicFile(file: File): boolean {
@@ -75,7 +94,7 @@ export function isHeicFile(file: File): boolean {
 }
 
 export function needsGalleryPhotoProcessing(file: File): boolean {
-    if (file.size === 0 || file.size > MAX_GALLERY_PHOTO_BYTES) {
+    if (file.size === 0 || file.size > AUTO_OPTIMIZE_THRESHOLD_BYTES) {
         return true;
     }
 
@@ -84,6 +103,66 @@ export function needsGalleryPhotoProcessing(file: File): boolean {
     }
 
     return !ACCEPTED_MIME_TYPES.has(file.type.toLowerCase());
+}
+
+async function detectHeaderFormat(file: File): Promise<HeaderFormat> {
+    try {
+        const buffer = await file.slice(0, 16).arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+
+        if (
+            bytes.length >= 3 &&
+            bytes[0] === 0xff &&
+            bytes[1] === 0xd8 &&
+            bytes[2] === 0xff
+        ) {
+            return 'jpeg';
+        }
+
+        if (
+            bytes.length >= 8 &&
+            bytes[0] === 0x89 &&
+            bytes[1] === 0x50 &&
+            bytes[2] === 0x4e &&
+            bytes[3] === 0x47 &&
+            bytes[4] === 0x0d &&
+            bytes[5] === 0x0a &&
+            bytes[6] === 0x1a &&
+            bytes[7] === 0x0a
+        ) {
+            return 'png';
+        }
+
+        if (
+            bytes.length >= 12 &&
+            String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) ===
+                'RIFF' &&
+            String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]) ===
+                'WEBP'
+        ) {
+            return 'webp';
+        }
+
+        if (
+            bytes.length >= 12 &&
+            String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]) ===
+                'ftyp'
+        ) {
+            const brand = String.fromCharCode(
+                bytes[8],
+                bytes[9],
+                bytes[10],
+                bytes[11],
+            ).toLowerCase();
+            if (HEIC_FTYP_BRANDS.has(brand)) {
+                return 'heic';
+            }
+        }
+    } catch {
+        // Fall back to MIME/extension checks when header read fails.
+    }
+
+    return 'other';
 }
 
 function canvasToBlob(
@@ -126,33 +205,49 @@ function detectPreferredFormat(): Promise<OutputFormat> {
     return preferredFormatPromise;
 }
 
-function loadHtmlImage(file: File): Promise<DecodedPhoto> {
+function loadHtmlImage(blob: Blob): Promise<DecodedPhoto> {
     return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
+        const url = URL.createObjectURL(blob);
         const image = new Image();
+        let revoked = false;
+        const revoke = () => {
+            if (!revoked) {
+                revoked = true;
+                URL.revokeObjectURL(url);
+            }
+        };
 
         image.onload = () => {
-            const width = image.naturalWidth;
-            const height = image.naturalHeight;
-            URL.revokeObjectURL(url);
+            const finish = () => {
+                const width = image.naturalWidth;
+                const height = image.naturalHeight;
 
-            if (width <= 0 || height <= 0) {
-                reject(new Error('Dimensi foto tidak valid.'));
-                return;
+                if (width <= 0 || height <= 0) {
+                    revoke();
+                    reject(new Error('Dimensi foto tidak valid.'));
+                    return;
+                }
+
+                resolve({
+                    source: image,
+                    width,
+                    height,
+                    cleanup: () => {
+                        image.src = '';
+                        revoke();
+                    },
+                });
+            };
+
+            if (typeof image.decode === 'function') {
+                void image.decode().then(finish, finish);
+            } else {
+                finish();
             }
-
-            resolve({
-                source: image,
-                width,
-                height,
-                cleanup: () => {
-                    image.src = '';
-                },
-            });
         };
 
         image.onerror = () => {
-            URL.revokeObjectURL(url);
+            revoke();
             reject(new Error('Gambar gagal dimuat.'));
         };
 
@@ -160,37 +255,67 @@ function loadHtmlImage(file: File): Promise<DecodedPhoto> {
     });
 }
 
-async function decodePhoto(file: File): Promise<DecodedPhoto> {
+async function decodeNative(blob: Blob): Promise<DecodedPhoto> {
     try {
-        return await loadHtmlImage(file);
+        return await loadHtmlImage(blob);
     } catch {
         if (typeof createImageBitmap === 'function') {
+            const bitmap = await createImageBitmap(blob);
+            if (bitmap.width > 0 && bitmap.height > 0) {
+                return {
+                    source: bitmap,
+                    width: bitmap.width,
+                    height: bitmap.height,
+                    cleanup: () => bitmap.close(),
+                };
+            }
+            bitmap.close();
+        }
+    }
+
+    throw new Error('Gambar gagal didekode oleh browser.');
+}
+
+async function convertHeicViaWasm(file: File): Promise<Blob> {
+    const { heicTo } = await import('heic-to/csp');
+    return heicTo({
+        blob: file,
+        type: 'image/jpeg',
+        quality: 0.9,
+    });
+}
+
+async function decodePhoto(
+    file: File,
+    detectedHeic: boolean,
+): Promise<DecodedPhoto> {
+    if (detectedHeic) {
+        try {
+            const jpegBlob = await convertHeicViaWasm(file);
+            return await decodeNative(jpegBlob);
+        } catch {
             try {
-                const bitmap = await createImageBitmap(file);
-                if (bitmap.width > 0 && bitmap.height > 0) {
-                    return {
-                        source: bitmap,
-                        width: bitmap.width,
-                        height: bitmap.height,
-                        cleanup: () => bitmap.close(),
-                    };
-                }
-                bitmap.close();
+                return await decodeNative(file);
             } catch {
-                // Fall through to user-friendly error below.
+                throw new Error(
+                    `Foto "${file.name}" berformat HEIC gagal dikonversi. Coba pilih foto lain atau ubah pengaturan kamera iPhone ke "Paling Kompatibel" (JPG).`,
+                );
             }
         }
     }
 
-    if (isHeicFile(file)) {
-        throw new Error(
-            `Foto "${file.name}" berformat HEIC dan belum bisa dikonversi di browser ini. Pilih foto langsung dari Perpustakaan Foto (Photo Library) atau gunakan format JPG/PNG.`,
-        );
+    try {
+        return await decodeNative(file);
+    } catch {
+        try {
+            const jpegBlob = await convertHeicViaWasm(file);
+            return await decodeNative(jpegBlob);
+        } catch {
+            throw new Error(
+                `Foto "${file.name}" tidak bisa dibaca browser. Pastikan file berupa gambar JPG, PNG, atau WebP.`,
+            );
+        }
     }
-
-    throw new Error(
-        `Foto "${file.name}" tidak bisa dibaca browser. Pastikan file berupa gambar JPG, PNG, atau WebP.`,
-    );
 }
 
 function fitDimensions(
@@ -264,7 +389,14 @@ export async function prepareGalleryPhoto(
         throw new Error(`Foto "${file.name}" kosong dan tidak dapat diunggah.`);
     }
 
-    if (!needsGalleryPhotoProcessing(file)) {
+    const headerFormat = await detectHeaderFormat(file);
+    const detectedHeic = headerFormat === 'heic' || isHeicFile(file);
+    const headerWebSafe =
+        headerFormat === 'jpeg' ||
+        headerFormat === 'png' ||
+        headerFormat === 'webp';
+
+    if (!detectedHeic && headerWebSafe && !needsGalleryPhotoProcessing(file)) {
         return {
             file,
             processed: false,
@@ -273,7 +405,7 @@ export async function prepareGalleryPhoto(
         };
     }
 
-    const decoded = await decodePhoto(file);
+    const decoded = await decodePhoto(file, detectedHeic);
 
     try {
         const preferred = await detectPreferredFormat();

@@ -190,6 +190,16 @@ function UploadForm({
                     );
                     return false;
                 }
+                if (response.status === 403) {
+                    setMessage(
+                        'Akun belum memiliki izin untuk mengunggah foto.',
+                    );
+                    return false;
+                }
+                setMessage(
+                    `Unggahan gagal diproses server (HTTP ${response.status}). Coba lagi.`,
+                );
+                return false;
             },
         });
     }
@@ -300,7 +310,7 @@ function UploadForm({
                     <input
                         className="gallery-photo-picker"
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         multiple
                         disabled={compressing || form.processing}
                         aria-label="Pilih ulang foto"
@@ -905,7 +915,7 @@ export default function Gallery({
                             <input
                                 className="gallery-photo-picker"
                                 type="file"
-                                accept="image/*"
+                                accept="image/jpeg,image/png,image/webp"
                                 multiple
                                 aria-label="Posting foto"
                                 onClick={(event) => {

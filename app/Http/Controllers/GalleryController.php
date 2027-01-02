@@ -152,11 +152,26 @@ class GalleryController extends Controller
         abort_unless($user && $user->is_approved && ($user->hasRole('admin') || $user->hasRole('peserta')), 403);
         $imageRules = ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:min_width=1,min_height=1,max_width=12000,max_height=12000'];
         $multiple = $request->has('photos');
+        $messages = [
+            'photos.required' => 'Pilih minimal 1 foto untuk diunggah.',
+            'photos.max' => 'Maksimal 10 foto dalam satu postingan.',
+            'photos.*.uploaded' => 'Foto gagal diterima server. Ukuran foto kemungkinan melebihi batas unggahan server.',
+            'photos.*.image' => 'File yang dipilih harus berupa gambar yang valid.',
+            'photos.*.mimes' => 'Format foto harus JPG, PNG, atau WebP.',
+            'photos.*.max' => 'Ukuran setiap foto maksimal 5 MB.',
+            'photos.*.dimensions' => 'Resolusi foto tidak didukung server.',
+            'photo.uploaded' => 'Foto gagal diterima server. Ukuran foto kemungkinan melebihi batas unggahan server.',
+            'photo.image' => 'File yang dipilih harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto harus JPG, PNG, atau WebP.',
+            'photo.max' => 'Ukuran foto maksimal 5 MB.',
+            'photo.dimensions' => 'Resolusi foto tidak didukung server.',
+            'trip_day_id.required' => 'Pilih hari perjalanan terlebih dahulu.',
+        ];
         $data = $request->validate([
             ...($multiple ? ['photos' => ['required', 'array', 'min:1', 'max:10'], 'photos.*' => $imageRules] : ['photo' => $imageRules]),
             'trip_day_id' => ['required', 'integer', Rule::exists('trip_days', 'id')->where('trip_id', $trip->id)],
             'caption' => ['nullable', 'string', 'max:500'],
-        ]);
+        ], $messages);
         $files = $multiple ? $data['photos'] : [$data['photo']];
         $useDrive = GoogleDriveConnection::whereKey(1)->exists();
         $drive = app(GoogleDriveGallery::class);
